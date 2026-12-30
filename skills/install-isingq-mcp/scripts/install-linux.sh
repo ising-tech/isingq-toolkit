@@ -16,7 +16,7 @@ case "$TARGET_HOST" in
 esac
 
 if ! ISINGQ_MCP_SKIP_ONBOARD=1 ISINGQ_MCP_NPM_PREFIX="$INSTALL_PREFIX" sh "$REPO_ROOT/install/install.sh"; then
-  printf '{"distribution_mode":"source","runtime_available":false,"api_key_configured":false,"host_registered":false,"tools_loaded":false,"loaded_version":null,"blocked_by":"local_source_install_failed","next_action":"确认本机存在 Node.js 18+、npm，并批准写入用户安装目录"}\n' >&2
+  printf '{"distribution_mode":"source","runtime_available":false,"api_key_configured":false,"host_registered":false,"tools_loaded":false,"loaded_version":null,"blocked_by":"local_source_install_failed","next_action":"确认本机存在 Node.js 18.17+、npm，并批准写入用户安装目录"}\n' >&2
   exit 1
 fi
 

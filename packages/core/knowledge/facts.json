@@ -1,6 +1,6 @@
 {
-  "knowledge_version": "2026-11-03",
-  "last_verified": "2026-08-18",
+  "knowledge_version": "2026-12-26",
+  "last_verified": "2026-12-26",
   "facts": [
     {
       "id": "company.legal_name",
@@ -92,6 +92,19 @@
       "source_ids": ["official.ising_machine", "local.mcp_contract"],
       "last_verified": "2026-08-17",
       "caveat": "业务目标、约束和 Penalty 仍需针对具体问题建模与校验。"
+    },
+    {
+      "id": "technology.hybrid_or",
+      "topic": "technology",
+      "subject": "原始运筹混合模型（OR）",
+      "predicate": "定义与能力边界",
+      "value": "支持直接以原始运筹模型（OR JSON）或 .lp/.mps 文件表达 BINARY、INTEGER、CONTINUOUS 变量、线性/二次目标和显式约束，无需手动改写为 QUBO 罚函数；同时保留 QUBO 路径用于显式矩阵建模与本地设备求解",
+      "scope": "modeling",
+      "status": "verified",
+      "audience": "public",
+      "source_ids": ["official.ising_cloud", "local.mcp_contract"],
+      "last_verified": "2026-12-26",
+      "caveat": "INTEGER 变量须声明安全整数上下界，CONTINUOUS 变量须显式声明有限上下界、encode=true 与正数 precision；编码后是否满足上限由云端实际校验决定。"
     },
     {
       "id": "machine.positioning",
@@ -238,6 +251,32 @@
       "caveat": "产品知识或目录接口设计不证明端点已部署、账户有资格或指定硬件已执行。机型与能力取实际目录；目录不可读时不以历史固定名单继续提交。"
     },
     {
+      "id": "cloud.hybrid_solver",
+      "topic": "ising_cloud",
+      "subject": "玉盘·伊辛云混合求解器",
+      "predicate": "生产混合求解能力与单步确认流程",
+      "value": "生产环境已开放混合求解器，支持直接提交原始运筹模型（OR JSON）或 .lp/.mps 原生模型文件；默认采用单步确认流程，准备阶段只读取能力与实时报价（不提前上传模型），用户在看到完整报价、时限与资金规则并明确选择付款方式后，提交时自动先免费校验或导入，再冻结建单",
+      "scope": "public-cloud-hybrid",
+      "status": "verified",
+      "audience": "public",
+      "source_ids": ["official.ising_cloud", "local.mcp_contract"],
+      "last_verified": "2026-12-26",
+      "caveat": "仅凭知识包不能证明当前账户权限、余额、算力券或服务实时可用性；具体支持格式、时限范围、编码位上限和实时报价均以运行期能力接口返回为准。"
+    },
+    {
+      "id": "cloud.hybrid_billing",
+      "topic": "ising_cloud",
+      "subject": "玉盘·伊辛云混合求解计费规则",
+      "predicate": "实时报价与冻结结算规则",
+      "value": "混合求解报价（账户余额或算力券）由运行期能力接口实时返回，不以静态文案替代。提交时冻结所选资源；获得可行解、证明不可行或正式求解达到时限仍未找到可行解时按报价结算；执行失败或允许的取消会解冻；提交前的免费校验或导入失败、超编码上限时直接停止且不冻结扣费",
+      "scope": "public-cloud-hybrid-billing",
+      "status": "verified",
+      "audience": "public",
+      "source_ids": ["official.ising_cloud", "local.mcp_contract"],
+      "last_verified": "2026-12-26",
+      "caveat": "报价可能随账户或平台策略变化，不保证固定金额；过期报价须刷新后重新确认，不支持自动换付款方式或补付。"
+    },
+    {
       "id": "solutions.finance",
       "topic": "solutions",
       "subject": "IsingQ",
@@ -281,26 +320,39 @@
       "topic": "faq",
       "subject": "IsingQ 求解结果",
       "predicate": "是否保证全局最优",
-      "value": "不保证；结果只对应已提交模型，仍需校验原始业务约束和解的适用性",
+      "value": "不保证；结果只对应已提交模型，仍需校验原始业务约束和解的适用性。混合求解器如返回模型内最优证明（provenOptimal）且本机原 OR 复核通过，仍不等同于现实业务全局最优",
       "scope": "solver-result",
       "status": "verified",
       "audience": "public",
       "source_ids": ["local.mcp_contract"],
-      "last_verified": "2026-08-17",
-      "caveat": "不能仅凭最低 energy 宣称业务可行或全局最优。"
+      "last_verified": "2026-12-26",
+      "caveat": "不能仅凭最低 energy 或模型内结论宣称现实业务全局最优，仍需核对业务约束完整性。"
     },
     {
       "id": "faq.data_upload",
       "topic": "faq",
       "subject": "isingq-mcp",
       "predicate": "求解数据流",
-      "value": "建模引导与 QUBO 校验工具在本机执行；提交时按所选目标将矩阵发送至云端 IsingQ 或本地求解服务。确认当前任务是 Agent/Host 的流程义务",
+      "value": "建模引导与 OR/QUBO 本机校验及文件导出（含 or_model_file 本机解析）均在本机执行；提交 QUBO 时按所选目标将矩阵发送至云端 IsingQ 或本地求解服务；云端混合求解准备阶段默认仅拉取能力与报价，不提前上传模型，用户明确选择付款方式提交后才执行免费校验或导入并建单（通过 hybrid_file 导入的原生文件——如 .lp/.mps 或接口允许的 JSON——会留存在当前账户，主动预检或导入预览须本次明确同意）",
       "scope": "local-mcp",
       "status": "verified",
       "audience": "public",
       "source_ids": ["local.mcp_contract"],
-      "last_verified": "2026-11-12",
-      "caveat": "知识查询工具完全本地，不上传问题、矩阵或求解结果；LLM 宿主的数据处理另计。Host 放行后工具执行提交，MCP 不验证不可伪造的人工授权记录或其与模型、参数的强绑定。"
+      "last_verified": "2026-12-26",
+      "caveat": "知识查询工具完全本地，不上传问题、模型或求解结果；LLM 宿主的数据处理另计。Host 放行后工具执行提交，确认当前任务仍是 Agent/Host 的流程义务。"
+    },
+    {
+      "id": "faq.local_vs_cloud_hybrid",
+      "topic": "faq",
+      "subject": "本地求解器与云端混合求解",
+      "predicate": "适用边界",
+      "value": "内网本地求解设备不消耗云端余额或算力券，但当前仅支持 QUBO 矩阵路径；若希望直接提交原始运筹模型（OR JSON）或 .lp/.mps 文件，需使用云端混合求解器",
+      "scope": "local-mcp",
+      "status": "verified",
+      "audience": "public",
+      "source_ids": ["local.mcp_contract"],
+      "last_verified": "2026-12-26",
+      "caveat": "已配置本地设备时，混合求解准备摘要会提示可改走 QUBO 矩阵路径使用本地设备，具体可用性以运行期本地连接检查为准。"
     },
     {
       "id": "faq.api_key",
@@ -340,6 +392,19 @@
       "source_ids": ["official.ising_machine"],
       "last_verified": "2026-08-17",
       "caveat": "provider energy 与包含 offset 的业务目标值可能不是同一数值。"
+    },
+    {
+      "id": "glossary.hybrid_solver",
+      "topic": "glossary",
+      "subject": "混合求解器与 OR 模型",
+      "predicate": "术语定义",
+      "value": "混合求解器是玉盘·伊辛云面向原始运筹模型（OR JSON 或 .lp/.mps 文件）提供的云端求解入口，支持保留业务变量与显式约束并按原 OR 模型独立复算核验",
+      "scope": "glossary",
+      "status": "verified",
+      "audience": "public",
+      "source_ids": ["official.ising_cloud", "local.mcp_contract"],
+      "last_verified": "2026-12-26",
+      "caveat": "混合求解器与纯 QUBO 矩阵云端/本地求解入口共用统一工具但输入格式和计费规则各自独立。"
     }
   ],
   "historical_facts": [

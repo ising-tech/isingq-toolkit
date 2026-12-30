@@ -15,14 +15,15 @@
 
 以 Host 实际加载的版本与入口为准，不能用仓库版本、旧截图或单独 CLI 探针判定接入完成。
 
-| 实际加载版本 | MCP 默认 `serve` | MCP `serve --technical` | DSH 原生 Plugin |
-| --- | ---: | ---: | ---: |
-| 0.9.x | 4 | 20 | 21 |
-| 0.8.2（兼容已发布旧版） | 10 | 不适用 | 12 |
+| 实际加载版本 | MCP 默认 `serve` | MCP `serve --workbuddy` | MCP `serve --technical` | DSH 原生 Plugin |
+| --- | ---: | ---: | ---: | ---: |
+| 1.0.x | 4 | 4 | 20 | 22 |
+| 0.9.x | 4 | 不适用 | 20 | 21 |
+| 0.8.2（兼容已发布旧版） | 10 | 不适用 | 不适用 | 12 |
 
-0.9.x 默认 MCP 的确切工具为 `isingq_api_key_setup`、`isingq_knowledge_get`、`isingq_modeling_guide_get`、`isingq_solve`。DSH 的 21 项来自 19 个共享 Core 工具及 2 个资源工具；不包含 MCP 统一求解门面。
+1.0.x 默认 MCP 与可选 WorkBuddy 生产入口（`serve --workbuddy`）的确切工具均为 `isingq_api_key_setup`、`isingq_knowledge_get`、`isingq_modeling_guide_get`、`isingq_solve`，默认开放生产混合求解并保留 QUBO 云端/本地路径（以 `isingq_modeling_guide_get` 返回的 `capabilities` 为准）。1.0.x DSH 原生 Plugin 的 22 项包含 `isingq_solve`、19 个共享 Core 工具及 2 个资源工具；旧版 0.9.x DSH 为 21 项（不含 `isingq_solve`）。
 
-其他版本按对应发布文档和实际工具清单验证，不猜测数量。npm/npx 只安装已发布包；没有加载 0.9.x 时，不宣称本地目标接入已就绪，也不为凑数量重复安装或自动切换技术入口。API Key 配置仅用于云端，不能作为本地接入的前提。
+其他版本按对应发布文档和实际工具清单验证，不猜测数量。npm/npx 只安装已发布包；没有加载目标版本时，不宣称混合求解或本地目标接入已就绪，也不为凑数量重复安装或自动切换技术入口。API Key 配置仅用于云端，不能作为本地接入的前提。
 
 ## Codex Plugin
 
@@ -33,6 +34,7 @@
 ## WorkBuddy
 
 - 用户 stdio 源配置：`~/.workbuddy/mcp.json`。
+- 1.0.x 提供可选 WorkBuddy 生产入口 `serve --workbuddy`（面向生产环境，亦允许显式 `ISINGQ_HYBRID_ENV=off` 关闭混合求解并保留 QUBO 与本地设备；拒绝 `sit`、空值与未知值，不与 `--technical` 同用，不会自动改写外部配置）；标准入口仍为 `serve`。
 - `~/.workbuddy/.mcp.json`、`connector-proxy` 和本地代理端口是 WorkBuddy 生成的运行状态，不得由 Skill 修改。
 - WorkBuddy 可以在内部把多个底层 stdio MCP 聚合到代理；看到代理不表示底层 stdio 配置错误。
 - 写入源配置后先重连连接器；无法动态重载或工具仍未更新时，再重启、信任并确认原生工具已加载。

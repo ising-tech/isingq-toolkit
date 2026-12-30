@@ -28,13 +28,15 @@ const { writeMathModelReviewFile } = require('./review-file-writer');
 const { VERIFIED_REPORT_CONTRACT_VERSION, VERIFIED_REPORT_ARTIFACT_CONTRACT_VERSION, VerifiedReportError, buildVerifiedReport, verifyReportArtifact } = require('./verified-report');
 const { EFFECT_EVIDENCE_CONTRACT_VERSION, executionEvidence, normalizeSetupResult } = require('./effect-evidence');
 const { SOLVER_TARGET_CONTRACT_VERSION, TargetEngine, publicTargetRun } = require('./target-service');
+const { isHybridRun, pollHybrid, publicHybrid } = require('./hybrid-runs');
 const { RESULT_LIMITATIONS, ENERGY_DEFINITION, RECOVERY_CONTRACT_VERSION, publicRun, SolveStartError } = require('./legacy-solve');
 const { RECORD_SCHEMA, TERMINAL, canRetrySubmission, submittedProblemDigest, reserveStart, SubmissionPersistenceError,
   submitReservedRun, updatePolledRun, canAdvancePoll } = require('./solve-lifecycle');
 const { GUIDED_SOLVE_CONTRACT_VERSION, GuidedSolve, guidedFailure } = require('./guided-solve');
 const { GUIDED_RESULT_REVIEW_CONTRACT_VERSION } = require('./guided-result-review');
-const { ordinarySetupResult } = require('./guided-tools');
+const { GUIDED_TOOL_DEFINITION, ORDINARY_INSTRUCTIONS, ordinaryModelingGuide, ordinarySetupResult } = require('./guided-tools');
 const { GUIDED_MODEL_ARTIFACT_CONTRACT_VERSION } = require('./guided-model-artifacts');
+const { SOLVE_CAPABILITIES } = require('./solve-capabilities');
 
 class SolverService {
   constructor({ store = new SolveStore(), transport = null, targetOptions = {} } = {}) {
@@ -64,10 +66,10 @@ class SolverService {
     })).digest('hex');
     const idempotencyDigest = crypto.createHash('sha256').update(args.idempotency_key).digest('hex');
     const problemSha = submittedProblemDigest(matrix.qubo);
-    const projectRun = run => run.schema === RECORD_SCHEMA ? publicTargetRun(run) : publicRun(run);
+    const projectRun = run => isHybridRun(run) ? publicHybrid(run) : run.schema === RECORD_SCHEMA ? publicTargetRun(run) : publicRun(run);
     const inspect = ({ existing, unresolved }) => {
       if (existing) {
-        if (existing.schema === RECORD_SCHEMA || existing.request_digest !== requestDigest) {
+        if (isHybridRun(existing) || existing.schema === RECORD_SCHEMA || existing.request_digest !== requestDigest) {
           throw new SolveStartError(existing, { projection: projectRun,
             message: `idempotency_key 已用于不同模型或求解参数（含付款选择及原入口，solve_id=${existing.solve_id}）；请核查原任务状态，不要换入口或更换幂等键重提` });
         }
@@ -142,6 +144,7 @@ class SolverService {
 
   async poll(solveId) {
     const run = this.store.get(solveId);
+    if (isHybridRun(run)) return pollHybrid(this.targetEngine,run);
     if (run.schema === RECORD_SCHEMA) return this.targetEngine.poll(run);
     if (!run.provider_task_id || TERMINAL.has(run.status)) return publicRun(run);
     let observed, queryError;
@@ -181,6 +184,7 @@ class SolverService {
 
   get(solveId) {
     const run = this.store.get(solveId);
+    if (isHybridRun(run)) return publicHybrid(run);
     return run.schema === RECORD_SCHEMA ? publicTargetRun(run) : publicRun(run);
   }
 
@@ -206,6 +210,10 @@ module.exports = {
   GUIDED_RESULT_REVIEW_CONTRACT_VERSION,
   GUIDED_SOLVE_CONTRACT_VERSION,
   GUIDED_MODEL_ARTIFACT_CONTRACT_VERSION,
+  SOLVE_CAPABILITIES,
+  GUIDED_TOOL_DEFINITION,
+  ORDINARY_INSTRUCTIONS,
+  ordinaryModelingGuide,
   ordinarySetupResult,
   SOLVER_TARGET_CONTRACT_VERSION,
   createBackgroundUpdates,

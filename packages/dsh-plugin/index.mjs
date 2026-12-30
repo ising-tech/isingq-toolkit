@@ -18,10 +18,13 @@ const {
   RESOURCES,
   SolverService,
   TOOL_DEFINITIONS,
+  GUIDED_TOOL_DEFINITION,
+  ORDINARY_INSTRUCTIONS,
   configureApiKeyAsync,
   normalizeSetupResult,
   getKnowledge,
   modelingGuide,
+  ordinaryModelingGuide,
   readResource,
   validateDelivery,
   DeliveryValidationError,
@@ -34,14 +37,41 @@ export const inject = ['tools'];
 
 const OBJECT_SCHEMA = { type: 'object', additionalProperties: true };
 const RESOURCE_LIST_SCHEMA = { type: 'array', items: { type: 'object', additionalProperties: true } };
+// Complex nested objects in isingq_solve (OR models and math-model-v1 review specs)
+// stay opaque at the DSH DSL boundary so core receives all fields losslessly and validates
+// unknown keys without silent filtering.
+const GUIDED_OPAQUE_FIELDS = new Set(['or_model', 'review']);
+const ORDINARY_SHARED_TOOLS = new Set([
+  'isingq_api_key_setup',
+  'isingq_knowledge_get',
+  'isingq_modeling_guide_get',
+  'isingq_solve',
+]);
+const DSH_GUIDED_PREFIX = '【DSH 默认建模与求解入口：原始运筹模型（OR 混合求解）与 QUBO 统一使用本工具；等待用户正式确认或选择目标时（不含主动预检外发文字征询 needs_precheck），先在正文展示本次返回的完整业务正文与报价/规则摘要（有 modeling 时按其 display 展示实际模型与文件链接，原生文件未导出产物时展示原文件摘要），再优先调用 DSH 原生问答工具 ask_user_question 以单题呈现 actions 的全部自然语言选项供点击选择（此时正文不重复列编号菜单）；无该工具时保留完整纯文字菜单，禁止跳过正文直接弹窗】';
+const DSH_LEGACY_COMPAT_PREFIX = '【兼容/技术工具：普通优化建模与混合求解请优先使用 isingq_solve，仅主动技术查询或兼容旧流程时调用】';
+const DSH_GUIDE_PREFIX = 'DSH 环境下普通优化建模与求解默认使用 isingq_solve（优先保留原始运筹模型并按能力走混合求解，也可处理 QUBO），仅在主动技术查询或兼容旧流程时使用其他细粒度工具。等待用户正式确认或选择目标时（不含主动预检外发文字征询 needs_precheck），先在正文展示本次返回的完整业务正文与报价/规则摘要（有 modeling 时按其 display 展示实际模型与文件链接，原生文件未导出产物时展示原文件摘要），再优先调用 DSH 原生问答工具 ask_user_question 以单题呈现 actions 的全部自然语言选项供点击选择（此时正文不重复列编号菜单）；无该工具时保留完整纯文字菜单，禁止跳过正文直接弹窗。';
+
+function dshToolDescription(definition) {
+  if (definition.name === GUIDED_TOOL_DEFINITION.name) return `${DSH_GUIDED_PREFIX}${definition.description}`;
+  if (ORDINARY_SHARED_TOOLS.has(definition.name)) return definition.description;
+  return `${DSH_LEGACY_COMPAT_PREFIX}${definition.description}`;
+}
 
 function renderJson(_args, value) {
   return [{ type: 'text', text: JSON.stringify(value, null, 2) }];
 }
 
-function dshParameters(inputSchema) {
+function dshParameters(inputSchema, { opaqueFields = null } = {}) {
   const required = new Set(inputSchema.required || []);
   return Object.fromEntries(Object.entries(inputSchema.properties || {}).map(([key, schema]) => {
+    if (opaqueFields?.has(key)) {
+      return [key, {
+        type: 'object',
+        additionalProperties: true,
+        ...(schema.description !== undefined ? { description: schema.description } : {}),
+        ...(required.has(key) ? { required: true } : {}),
+      }];
+    }
     // The DSH schema subset rejects minimum/maximum and default. Numeric
     // bounds remain visible in descriptions and are enforced by shared core.
     const parameter = Object.fromEntries(
@@ -66,7 +96,21 @@ function dshParameters(inputSchema) {
   }));
 }
 
+function nativeModelingGuide(problemSummary) {
+  return {
+    default_entry: {
+      tool: GUIDED_TOOL_DEFINITION.name,
+      instructions: `${DSH_GUIDE_PREFIX}${ORDINARY_INSTRUCTIONS}`,
+    },
+    guided_modeling: ordinaryModelingGuide(problemSummary),
+    ...modelingGuide(problemSummary),
+  };
+}
+
 export function apply(ctx, { backgroundUpdates } = {}) {
+  if (GUIDED_TOOL_DEFINITION?.name !== 'isingq_solve' || typeof ordinaryModelingGuide !== 'function') {
+    throw new Error('当前 @ising-tech/isingq-core 缺少统一求解入口。请将插件与同一构建的 Core 配套安装后重载 DSH Profile。');
+  }
   try {
     if (backgroundUpdates === undefined) backgroundUpdates = createBackgroundUpdates({ mode: 'inline' });
     backgroundUpdates?.start();
@@ -77,7 +121,8 @@ export function apply(ctx, { backgroundUpdates } = {}) {
     isingq_update_check: (args) => checkUpdate(args),
     isingq_api_key_setup: async (args) => normalizeSetupResult(await configureApiKeyAsync({ force: args.force === true })),
     isingq_knowledge_get: (args) => getKnowledge(args.topic, args.locale),
-    isingq_modeling_guide_get: (args) => modelingGuide(args.problem_summary),
+    isingq_modeling_guide_get: (args) => nativeModelingGuide(args.problem_summary),
+    isingq_solve: (args) => getService().guideSolve(args),
     isingq_delivery_validate: (args) => {
       if (!args || Array.isArray(args) || typeof args !== 'object' || Object.keys(args).some(key => key !== 'document')) {
         throw new DeliveryValidationError('delivery_unknown_field', 'arguments', '仅允许 document 字段；所有交付声明必须放在 document 内');
@@ -108,20 +153,22 @@ export function apply(ctx, { backgroundUpdates } = {}) {
     isingq_solve_records_list: (args) => getService().listRuns(args),
     isingq_target_delivery_validate: (args) => getService().validateTargetDelivery(args),
   };
-  for (const definition of TOOL_DEFINITIONS) {
+  for (const definition of [...TOOL_DEFINITIONS, GUIDED_TOOL_DEFINITION]) {
     ctx.tools.register(defineTool({
       name: definition.name,
-      description: definition.description,
+      description: dshToolDescription(definition),
       // DSH uses a schema DSL rather than arbitrary nested JSON Schema. Keep
-      // this opaque document boundary shallow; the shared core owns all strict
-      // delivery validation, including unknown fields and claimed statistics.
+      // opaque document boundaries shallow; the shared core owns all strict
+      // validation, including unknown fields, OR models and claimed statistics.
       parameters: definition.name === 'isingq_delivery_validate'
         ? { document: { type: 'object', additionalProperties: true, required: true,
           description: 'QUBO delivery document；含 qubo，可选 candidate_bits/claimed_summary/test_ledger/business_solution；由本地 core 严格校验，引用不执行。' } }
         : definition.name === 'isingq_report_verify'
           ? { document: { type: 'object', additionalProperties: true, required: true,
             description: 'isingq-verified-report-v1 document；model/data/candidates 及可选 baseline/top_k 由本地 core 严格校验。只消费核验结果，不自行补数字、排名或约束结论。' } }
-          : dshParameters(definition.inputSchema),
+          : definition.name === GUIDED_TOOL_DEFINITION.name
+            ? dshParameters(definition.inputSchema, { opaqueFields: GUIDED_OPAQUE_FIELDS })
+            : dshParameters(definition.inputSchema),
       output: { schema: OBJECT_SCHEMA, render: renderJson },
       execute: (args) => {
         const deliver = (data) => {

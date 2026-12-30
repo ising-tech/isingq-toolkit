@@ -1,10 +1,8 @@
 # @ising-tech/isingq-mcp
 
-Standard stdio MCP service for IsingQ public knowledge, QUBO modeling guidance and validation, and cloud or private-network local solving.
+Standard stdio MCP service for IsingQ public knowledge, OR hybrid and QUBO modeling guidance and validation, and cloud or private-network local solving.
 
-[简体中文](README.md) · English
-
-This guide covers **0.9.x**. Install only versions actually published on npm or GitHub Releases.
+[简体中文](https://github.com/ising-tech/isingq-toolkit/blob/main/packages/mcp/README.md) · English
 
 ## Quick start
 
@@ -45,21 +43,29 @@ Alternatively, run this command and use the `mcpServers` settings from its outpu
 npx @ising-tech/isingq-mcp config --json --npx
 ```
 
-After reconnecting, verify the loaded version and the four tools below. Restart only if your Host cannot reload dynamically.
+After reconnecting, verify the loaded version and the four tools below. Restart only if your Host cannot reload dynamically. For local development from source, run `npm ci` and `node bin/isingq-mcp.js config --json` in the repository directory.
 
 ## Basic use
 
-Describe your problem to the Agent, for example:
+Describe an optimization problem directly, or point the Agent to a local `.lp` / `.mps` model file. For example:
+
+```text
+Projects A, B, C, and D yield returns 8, 11, 6, and 9 with costs 3, 5, 2, and 4.
+Budget is 7, choose at most two projects, and maximize total return.
+Build an OR hybrid model and export local files first, then check live cloud hybrid pricing and wait for my confirmation.
+```
+
+For QUBO matrices and cloud or local device selection:
 
 ```text
 Split A, B, C into two groups to maximize crossing edge weight: AB=3, AC=2, BC=1, with no group-size constraint.
 Show the variables, objective, constraints, and matrix summary first. At solve confirmation, let me choose a cloud or local device and wait for my approval.
 ```
 
-- **Cloud**: choose a public model. For actual submission, create a personal API Key in the [cloud console](https://console.isingq.com/api-keys), configure it through the private prompt, and explicitly choose a compute voucher or account balance.
-- **Local**: ask to add/manage local solvers, enter a connection name and service address, and test the connection. Multiple devices are supported without a cloud API Key, voucher, or account balance.
+- **Cloud**: production hybrid solving is enabled by default at `https://api.isingq.com` (set `ISINGQ_HYBRID_ENV=off` to disable hybrid solving while keeping QUBO and local devices). Create a personal API Key in the [cloud console](https://console.isingq.com/api-keys) and configure it through the private prompt for hybrid quote lookup, optional free cloud precheck/import, and cloud submission. Paid cloud tasks choose an available voucher or balance from the live quote; free cloud QUBO models confirm directly.
+- **Local**: ask to add/manage local solvers, enter a connection name and service address, and test the connection. Multiple devices are supported without a cloud API Key, voucher, or account balance (local devices currently use QUBO matrices).
 
-Modeling and validation need no cloud credentials. Saving a device connection does not submit a task. Explicitly confirm each submission; call records retain the original target's actual viewing location. Keep API Keys out of chat, MCP JSON, and logs.
+Local modeling, validation, and browsing the public QUBO catalog need no cloud credentials, and saving a device connection does not submit a task; hybrid preparation (`prepare` live quotes), free cloud precheck/import, and cloud submission require a personal API Key. Ordinary hybrid solving uses a single confirmation step: `prepare` reads capabilities and live pricing only without uploading or archiving the model, and presents the quote, time limit, and freeze/settlement/unfreeze rules together; after explicit selection of an available payment method, a single `confirm_payment` automatically runs free OR validation or native `.lp`/`.mps` import (native import archives the file in the account; failure or exceeding the live encoding limit stops with zero charge) before creating the task. Capability flags set to `true` describe build support only; actual account, quote, and service availability are checked at runtime. Call records retain the original target and task number, displaying a verified web viewing link when available. Keep API Keys out of chat, MCP JSON, and logs.
 
 ## Default tools
 
@@ -67,11 +73,11 @@ Modeling and validation need no cloud credentials. Saving a device connection do
 | --- | --- |
 | `isingq_api_key_setup` | Configure the cloud API Key through a private prompt |
 | `isingq_knowledge_get` | Query local public knowledge |
-| `isingq_modeling_guide_get` | Get QUBO modeling guidance |
+| `isingq_modeling_guide_get` | Get OR hybrid and QUBO modeling guidance and host capabilities |
 | `isingq_solve` | Model artifacts, target selection, device management, submission, and task queries |
 
-Advanced integrations can explicitly use `serve --technical` for 20 tools. Normal use does not require switching.
+Advanced integrations can explicitly use `serve --technical` for 20 tools. Normal use does not require switching. An optional WorkBuddy production entrypoint `node bin/isingq-mcp.js serve --workbuddy` is also available (accepts default/`prod` or explicit `ISINGQ_HYBRID_ENV=off` to retain QUBO and local devices; rejects other environment values), incompatible with `--technical`, and never auto-switches external configs.
 
 ## Documentation
 
-[Installation guide](https://github.com/ising-tech/isingq-toolkit/blob/main/skills/install-isingq-mcp/SKILL.md) · [Development and integration](https://github.com/ising-tech/isingq-toolkit/blob/main/docs/DEVELOPMENT.md) · [Toolkit overview](https://github.com/ising-tech/isingq-toolkit#readme) · [Issues](https://github.com/ising-tech/isingq-toolkit/issues) · [Apache-2.0](https://github.com/ising-tech/isingq-toolkit/blob/main/LICENSE)
+[Installation guide](https://github.com/ising-tech/isingq-toolkit/blob/main/skills/install-isingq-mcp/SKILL.md) · [Development and integration](https://github.com/ising-tech/isingq-toolkit/blob/main/docs/DEVELOPMENT.md) · [Toolkit overview](https://github.com/ising-tech/isingq-toolkit/blob/main/README.en.md) · [Issues](https://github.com/ising-tech/isingq-toolkit/issues) · [Apache-2.0](https://github.com/ising-tech/isingq-toolkit/blob/main/LICENSE)

@@ -73,3 +73,22 @@ test('non-JSON array prototypes cannot suppress impossible constraints or rankin
   const candidates=document();Object.setPrototypeOf(candidates.candidates,Object.assign(Object.create(Array.prototype),{entries(){calls++;return [][Symbol.iterator]();}}));
   assert.throws(()=>buildVerifiedReport(candidates),error=>error.code==='input_error');assert.equal(calls,0);
 });
+test('serializes selection, ranking and visible_summary_markdown ahead of verbose candidates payload',()=>{
+  const d=document();
+  d.candidates=Array.from({length:60},(_,i)=>({id:`cand_${String(i).padStart(2,'0')}`,assignment:{q:(i%10)+1}}));
+  const json=JSON.stringify(buildVerifiedReport(d));
+  const selectionPos=json.indexOf('"selection"');
+  const rankingPos=json.indexOf('"ranking"');
+  const summaryPos=json.indexOf('"visible_summary_markdown"');
+  const candidatesPos=json.indexOf('"candidates"');
+  assert.ok(selectionPos>0&&rankingPos>selectionPos&&summaryPos>rankingPos&&candidatesPos>summaryPos);
+  // Even with 1000 tied rank-1 candidates, selection and ranking remain near the start ahead of verbose markdown/candidates.
+  const tied=document();
+  tied.top_k=1;
+  tied.candidates=Array.from({length:1000},(_,i)=>({id:`t${i}`,assignment:{q:2}}));
+  const tiedJson=JSON.stringify(buildVerifiedReport(tied));
+  const tiedSel=tiedJson.indexOf('"selection"');
+  const tiedRank=tiedJson.indexOf('"ranking"');
+  const tiedSummary=tiedJson.indexOf('"visible_summary_markdown"');
+  assert.ok(tiedSel>0&&tiedSel<1024&&tiedRank>tiedSel&&tiedRank<1024&&tiedSummary>tiedRank);
+});

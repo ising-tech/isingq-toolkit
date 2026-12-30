@@ -160,7 +160,7 @@ test('answers GEO topics from local verified knowledge without an API key', asyn
   });
   assert.equal(response.structuredContent.ok, true);
   assert.equal(response.structuredContent.data.topic, 'ising_cloud');
-  assert.equal(response.structuredContent.data.knowledge_version, '2026-11-03');
+  assert.equal(response.structuredContent.data.knowledge_version, '2026-12-26');
   assert.match(response.structuredContent.data.answer, /当前自选规模[^\n]*2048/);
   assert.equal(response.structuredContent.data.sources.some((source) => source.url === 'https://www.isingq.com/product/cloud'), true);
   assert.match(response.structuredContent.data.limitations.join(' '), /硬件.*最大规模/);

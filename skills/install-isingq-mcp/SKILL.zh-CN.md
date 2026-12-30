@@ -18,9 +18,9 @@ Agent 应以 [SKILL.md](SKILL.md) 作为规范入口；本文件提供中文对�
 - 不得绕过 Host 沙箱或把凭据移到项目目录。只请求本路径所需的准确用户安装目录、私有配置目录和目标 Host 配置目录权限。
 - 分发来源只允许 npm 官方组织和 `https://github.com/ising-tech/isingq-toolkit`。
 - 不得为测试安装而提交真实求解。手写 NDJSON 只能证明进程可访问，不能证明 Host 已完成接入。
-- 用户请求求解时，读取实际加载运行时的 `isingq_modeling_guide_get`（也通过 `isingq://modeling/qubo` 提供）作为目标与确认规则的唯一来源。其 `target_guidance`、`solver_mode_policy` 和 `numeric_model_policy` 规定云端／本地分流、始终可用的本地管理操作及返回刷新、普通流程不询问／展示的内部精准默认，以及有证据的数值／模型边界；不以安装步骤或旧云规则替代。取得当前任务明确确认后才能提交；矩阵/hash技术细节按需提供。
+- 用户请求求解时，读取实际加载运行时的 `isingq_modeling_guide_get`（也通过 `isingq://modeling/qubo` 提供）作为目标与确认规则的唯一来源。1.0.x 运行时优先使用 `isingq_solve`（支持原始运筹模型混合求解与 QUBO）；普通 MCP 引导返回 `capabilities` 与普通流程规则，技术 MCP 与 DSH 原生引导另含 `target_guidance`、`solver_mode_policy` 和 `numeric_model_policy`，共同规定混合／云端／本地分流、普通混合求解的 0 上传准备（`prepare` 省略 `precheck_consent` 直达唯一一次确认）、付费云端一次展示实时报价／时限／冻结与结算规则后的单次 `confirm_payment` 提交（提交前自动免费校验或导入原生文件，失败或超限不扣费；仅主动要求先做免费预检时才传 `precheck_consent` 或执行 `precheck`）、免费云端与本地的 `confirm` 确认、矩阵路径始终可用的本地管理操作及返回刷新、普通流程不询问／展示的内部精准默认，以及有证据的数值／模型边界；不以安装步骤或旧云规则替代。取得当前任务明确确认后才能提交；矩阵/hash技术细节按需提供。
 
-- 云提交必须由用户明确选择付款方式：`solver_options.use_credit=true` 使用算力券，`false` 使用账户余额。缺选择先询问，不得自动补默认付款或切换付款方式。历史任务用 poll/get 读取；付款或其他参数变化后重新确认并先核查原任务，不得换幂等键绕过状态保护。
+- 付费云端提交必须由用户按本次实时报价明确选择可用付款方式（`isingq_solve` 通过 `confirm_payment` 将本次报价与算力券 `credits` 或余额 `balance` 绑定；旧技术入口使用 `solver_options.use_credit=true` 表示算力券、`false` 表示账户余额）。免费云端目标与本地设备直接走 `confirm`，不选云付款。缺选择先询问，不得自动补默认付款、自动切换付款方式或把历史偏好当作提交授权。历史任务用 status/poll/get 读取；付款或其他参数变化后重新确认并先核查原任务，不得换幂等键绕过状态保护。
 - 下文各分发路径的API Key配置步骤仅用于用户请求的云配置；仅用本地时跳过，准备与执行按所选本地部署要求核对。
 
 ## 选择唯一分发路径
@@ -39,9 +39,9 @@ Agent 应以 [SKILL.md](SKILL.md) 作为规范入口；本文件提供中文对�
 
 ## Codex Plugin 路径
 
-1. 不下载二进制，也不修改 Codex MCP 配置；已安装 Plugin 会注册其内置源码 MCP。
+1. 不下载二进制，也不修改 Codex MCP 配置；已安装 Plugin 已注册其 MCP 入口（视 Marketplace 打包方式采用内置源码或 npx）。
 2. 读取实际加载的 server 或 Plugin 版本，按 HOSTS.md 的版本／入口表核对原生工具清单。
-3. 取得用户同意后，调用无 API Key 参数的 `isingq_api_key_setup`。已有可读取配置时可以返回 `already_configured`。
+3. 取得用户同意后，调用无 API Key 参数的 `isingq_api_key_setup`。已有可读取配置时，普通 MCP 返回 `available`（新保存为 `saved`），技术/DSH 入口返回 `already_configured`（新保存为 `configured`）。
 4. 使用 `topic="company"` 调用 `isingq_knowledge_get`，完成不联网冒烟验证。
 
 如果当前会话看不到原生工具，就不能选择这条路径。不能仅凭磁盘上存在文件判断 Plugin 已安装。
@@ -81,13 +81,13 @@ Agent 应以 [SKILL.md](SKILL.md) 作为规范入口；本文件提供中文对�
 
 仅用本地求解时，在仓库根目录运行 `npm ci` 和 `node bin/isingq-mcp.js config --json`，将输出导入唯一目标 Host 后重连；跳过下列会配置云端 Key 的桌面脚本。
 
-用户需要云端配置且已同意私密输入时，在用户桌面会话中，对唯一目标 Host 运行对应仓库脚本：
+用户需要云端配置且已同意私密输入时，在仓库根目录的用户桌面会话中，对唯一目标 Host 运行本 Skill 对应脚本：
 
-- macOS：`ISINGQ_MCP_TARGET_HOST='<target-host>' sh scripts/install-macos.sh`
-- Linux：`ISINGQ_MCP_TARGET_HOST='<target-host>' sh scripts/install-linux.sh`
-- Windows PowerShell：`$env:ISINGQ_MCP_TARGET_HOST='<target-host>'; powershell -NoProfile -ExecutionPolicy Bypass -File scripts/install-windows.ps1`
+- macOS：`ISINGQ_MCP_TARGET_HOST='<target-host>' sh skills/install-isingq-mcp/scripts/install-macos.sh`
+- Linux：`ISINGQ_MCP_TARGET_HOST='<target-host>' sh skills/install-isingq-mcp/scripts/install-linux.sh`
+- Windows PowerShell：`$env:ISINGQ_MCP_TARGET_HOST='<target-host>'; powershell -NoProfile -ExecutionPolicy Bypass -File skills/install-isingq-mcp/scripts/install-windows.ps1`
 
-源码脚本要求 Node.js 18.17+ 和 npm，只安装当前检出的源码，保留本地记录，并可能打开 Key 私密输入框。它们不执行 Release 哈希校验。
+源码脚本要求 Node.js 18.17+ 和 npm，通过 `npm install --global --install-links` 安装当前检出的源码及其声明的运行时依赖（无需提前在源码目录执行 `npm ci`），保留本地记录，并可能打开 Key 私密输入框。它们不执行 Release 哈希校验。
 
 ## 验收状态
 
@@ -107,7 +107,7 @@ Agent 应以 [SKILL.md](SKILL.md) 作为规范入口；本文件提供中文对�
 ```
 
 - `runtime_available`：所选 Plugin、包、二进制或 server 能实际初始化；不表示一定存在原生二进制。
-- `api_key_configured`：本机已经私密保存非空 Key 且可以读取，不表示远端 API 已接受该 Key。
+- `api_key_configured`：当前运行时可读取到非空 Key（来自本机私密配置文件或已预置的 `ISINGQ_API_KEY` 环境变量），不表示远端 API 已接受该 Key。
 - `host_registered`：目标 Host 已接受源配置、手工导入或原生 Plugin 注册。
 - `tools_loaded`：Host 内出现与实际加载版本及入口相符的工具清单，按 HOSTS.md 的版本／入口表核对数量和名称。CLI 或 NDJSON harness 不能把它设为 true。
 - `loaded_version`：从实际加载 server、Plugin manager 或二进制观察到的版本；不得用仓库文件中的版本替代。

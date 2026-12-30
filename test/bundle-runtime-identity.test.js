@@ -15,5 +15,8 @@ test('the official single-file bundle serves without a source tree and reports i
   const packets=reply.stdout.trim().split('\n').map(JSON.parse);assert.equal(packets.find(x=>x.id===2).result.tools.length,4);
   const expected=runtimeIdentity(path.resolve(__dirname,'..')),actual=packets.find(x=>x.id===3).result.structuredContent.runtime_identity;
   assert.equal(actual.artifact_sha256,expected.artifact_sha256);assert.equal(actual.artifact_digest_version,expected.artifact_digest_version);
+  assert.equal(actual.capabilities.or_model, 'isingq-or-model-v1');
+  assert.equal(actual.capabilities.hybrid_submit, true);
+  assert.equal(actual.capabilities.hybrid_environment, 'prod');
   assert.equal(actual.package_version,require('../package.json').version);assert.equal(fs.existsSync(path.join(root,'package.json')),false);
 });

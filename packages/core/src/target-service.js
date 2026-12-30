@@ -6,6 +6,7 @@ const { unlinkOwnedFileSync } = require('./owned-file');
 const path = require('node:path');
 const { matrixDocument, validateQubo, decodeBits, objectiveEnergy } = require('./qubo');
 const { publicRun } = require('./legacy-solve');
+const { isHybridRun, publicHybrid } = require('./hybrid-runs');
 const { RECORD_SCHEMA, TERMINAL, canRetrySubmission, submittedProblemDigest, submissionHistory, requireSubmissionHistory, reserveStart,
   submitReservedRun, updatePolledRun, canAdvancePoll } = require('./solve-lifecycle');
 const { apiKey } = require('./store');
@@ -47,6 +48,16 @@ function canonical(value) {
   return value;
 }
 function digest(value) { return crypto.createHash('sha256').update(JSON.stringify(canonical(value))).digest('hex'); }
+function canonicalCloudBaseUrl(input) {
+  if (typeof input !== 'string' || !input.trim()) return null;
+  try {
+    const url = new URL(input);
+    if (url.protocol !== 'https:' || url.username || url.password || url.search || url.hash) return null;
+    return url.toString().replace(/\/$/, '');
+  } catch (_) {
+    return null;
+  }
+}
 function targetReference(input) {
   if (!object(input)) fail('target_required', '请明确选择云机型或具名本地连接；新求解入口没有默认目标');
   if (input.kind === 'cloud') {
@@ -119,7 +130,8 @@ function publicTargetRun(run, remote = false) {
 
 class TargetEngine {
   constructor({ store, environment = process.env, profileStore, catalogClientFactory, cloudTransportFactory, localTransportFactory,
-    environments, prepareCloud, prepareLocal, recommendCloud, now = () => new Date().toISOString() } = {}) {
+    environments, prepareCloud, prepareLocal, recommendCloud, hybridFetch, now = () => new Date().toISOString() } = {}) {
+    this.hybridFetch = hybridFetch;
     this.store = store; this.environment = environment; this.profiles = profileStore; this.clients = new Map();
     this.catalogClientFactory = catalogClientFactory; this.cloudTransportFactory = cloudTransportFactory; this.localTransportFactory = localTransportFactory;
     this.environments = environments; this.prepareCloud = prepareCloud; this.prepareLocal = prepareLocal; this.recommendCloud = recommendCloud; this.now = now;
@@ -144,8 +156,28 @@ class TargetEngine {
     return this.clients.get(name);
   }
   transport(snapshot, { restore = false } = {}) {
-    if (snapshot.kind === 'cloud') return this.cloudTransportFactory ? this.cloudTransportFactory(snapshot)
-      : new (require('./cloud-target').CloudTargetTransport)({ baseUrl: snapshot.api_base_url, apiKey: () => apiKey(this.environment) });
+    if (snapshot.kind === 'cloud') {
+      if (this.cloudTransportFactory) return this.cloudTransportFactory(snapshot);
+      if (!['sit', 'prod'].includes(snapshot.environment)) {
+        fail('target_environment_invalid', '云目标记录缺少有效环境标识（environment=' + String(snapshot.environment ?? '') + '），已停止读取或发送凭据。');
+      }
+      const { CLOUD_ENVIRONMENTS, CloudTargetTransport } = require('./cloud-target');
+      const expectedBaseUrl = canonicalCloudBaseUrl(CLOUD_ENVIRONMENTS[snapshot.environment]?.api_base_url);
+      const actualBaseUrl = canonicalCloudBaseUrl(snapshot.api_base_url);
+      if (!expectedBaseUrl || !actualBaseUrl || actualBaseUrl !== expectedBaseUrl) {
+        fail('target_environment_mismatch', '云目标记录的 API 地址与内置可信云环境地址不一致，已停止读取或发送凭据。');
+      }
+      const resolveKey = snapshot.environment === 'sit'
+        ? () => {
+          const sitKey = this.environment?.ISINGQ_SIT_API_KEY?.trim();
+          if (!sitKey || /\s/.test(sitKey)) {
+            fail('target_credentials_required', 'SIT 云目标仅使用独立的 ISINGQ_SIT_API_KEY，不会回退或发送生产 API Key。');
+          }
+          return sitKey;
+        }
+        : () => apiKey(this.environment);
+      return new CloudTargetTransport({ baseUrl: expectedBaseUrl, apiKey: resolveKey });
+    }
     if (restore && (!snapshot.effective_contract?.result_domain || !snapshot.adapter_version)) {
       fail('target_record_protocol_missing', '历史记录缺少已生效的适配器版本或结果域；保留原结果并核实原接口，不能用当前配置或向量值域猜测解码');
     }
@@ -179,14 +211,15 @@ class TargetEngine {
     return { contract_version: SOLVER_TARGET_CONTRACT_VERSION, cloud, local: { profiles,
       management: structuredClone(LOCAL_MANAGEMENT_ACTION) }, advice_is_optional: true };
   }
-  async prepareInternal(args) {
+  async prepareInternal(args, sharedCatalog = {}) {
     fields(args, ['target', 'qubo', 'solver_options'], '求解准备参数');
     const reference = targetReference(args.target);
     intentOptions(reference, args.solver_options);
     const matrix = matrixDocument(args.qubo, this.limits());
     let prepared, snapshot, extra = {};
     if (reference.kind === 'cloud') {
-      const environment = this.cloudEnvironment(reference.environment), catalog = await this.catalog(reference.environment).get();
+      const environment = this.cloudEnvironment(reference.environment);
+      const catalog = await (sharedCatalog.current ??= this.catalog(reference.environment).get());
       const entry = catalog.computerTypes.find(item => item.id === reference.computer_type_id);
       if (!entry) fail('target_unavailable', '所选云机型已不在当前环境目录；请保留模型并重新选择，不会自动改选');
       const input = { ...(args.solver_options || {}) };
@@ -222,7 +255,19 @@ class TargetEngine {
       matrix_sha256: matrix.sha256, file_sha256: prepared.file.sha256, solver_options: prepared.solver_options };
     return { reference, snapshot, matrix, prepared, extra, token: 'prep_' + digest(basis) };
   }
-  async prepareTarget(args) {
+  async preparePaymentChoices(args) {
+    // Both alternatives must describe one catalog revision. Nothing in this
+    // local draft is selected, uploaded or passed into startTarget's recheck.
+    const catalog = {};
+    const check = use_credit => this.prepareTarget({...args, solver_options:{...args.solver_options,use_credit}},catalog);
+    const credits = await check(true);
+    if (!credits.ready) return credits;
+    const balance = await check(false);
+    if (!balance.ready) return balance;
+    return {ready:true,target:credits.target,advice:credits.advice,
+      payment_tokens:{credits:credits.preparation_token,balance:balance.preparation_token}};
+  }
+  async prepareTarget(args, sharedCatalog) {
     const reference = targetReference(args?.target);
     // Preparation has not executed a task. Declare only billing applicability,
     // using the validated selection even when subsequent readiness checks fail.
@@ -235,7 +280,7 @@ class TargetEngine {
       presentation: localPreparationPresentation(target, ready, issues),
     } : {};
     try {
-      const value = await this.prepareInternal(args);
+      const value = await this.prepareInternal(args, sharedCatalog);
       return { contract_version: SOLVER_TARGET_CONTRACT_VERSION, preparation_token: value.token, target: value.snapshot,
         solver_options: value.prepared.solver_options, matrix: { ...value.matrix.summary, sha256: value.matrix.sha256, size_bytes: value.matrix.size_bytes },
         file: { format: value.prepared.file.format, sha256: value.prepared.file.sha256, size_bytes: value.prepared.file.size_bytes },
@@ -281,7 +326,7 @@ class TargetEngine {
     const problemSha = submittedProblemDigest(normalized);
     const intent = digest({ target: reference, qubo: normalized, solver_options: intentOptions(reference, args.solver_options) });
     const key = crypto.createHash('sha256').update(args.idempotency_key).digest('hex');
-    const projectRun = run => run.schema === RECORD_SCHEMA ? publicTargetRun(run) : publicRun(run);
+    const projectRun = run => isHybridRun(run) ? publicHybrid(run) : run.schema === RECORD_SCHEMA ? publicTargetRun(run) : publicRun(run);
     const inspect = ({ existing, unresolved }) => {
       if (existing) {
         if (existing.schema !== RECORD_SCHEMA || existing.intent_digest !== intent) {
@@ -403,7 +448,7 @@ class TargetEngine {
   listRuns(args) {
     if (args !== undefined) fields(args, ['limit', 'offset'], '记录列表参数');
     const page = this.store.list(args);
-    return { ...page, records: page.records.map(run => run.schema === RECORD_SCHEMA ? publicTargetRun(run) : {
+    return { ...page, records: page.records.map(run => isHybridRun(run) ? publicHybrid(run) : run.schema === RECORD_SCHEMA ? publicTargetRun(run) : {
       solve_id: run.solve_id, status: run.status, model_summary: run.model_summary, target: null, view: { kind: 'unconfigured', url: null,
         guidance: '旧记录没有可核实目标快照，保留本地结果；不能由当前连接或环境推算历史查看地址。' }, legacy: true }) };
   }

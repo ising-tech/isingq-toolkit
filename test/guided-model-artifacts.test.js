@@ -26,7 +26,7 @@ test('prepare exports actual model, normalized QUBO and exact source CSV with fu
  assert.deepEqual(fs.readFileSync(files['matrix.csv']),core.matrixDocument(qubo).content);
  assert.equal(p.modeling.markdown,fs.readFileSync(files['model.md'],'utf8'));assert.ok(p.modeling.markdown.includes(doc));
  assert.match(p.modeling.markdown,/x_\{0\}[\s\S]*x_\{1\}/);assert.match(p.modeling.markdown,/选择A/);assert.match(p.modeling.markdown,/选择B/);
- assert.match(p.modeling.note,/不证明.*业务等价/);assert.match(p.modeling.location,/Toolkit.*运行主机/);
+ assert.match(p.modeling.note,/不证明.*业务等价/);assert.match(p.modeling.location,/运行 Toolkit 的电脑/);
  for(const file of p.modeling.files){assert.ok(p.modeling.files_markdown.includes(file.path));assert.ok(file.label);if(process.platform!=='win32')assert.equal(fs.statSync(file.path).mode&0o777,0o600);}
  assert.equal(f.state.submits,0);
 });

@@ -23,9 +23,9 @@ First check the version/entrypoint table in [HOSTS.md](HOSTS.md#工具数量与�
 - Never bypass a Host sandbox or move credentials into a project directory. Request access only to the exact user install, private config, and selected Host config locations required by the chosen path.
 - Use only the official npm organization and `https://github.com/ising-tech/isingq-toolkit` as distribution origins.
 - Do not submit a real solve as an installation test. A hand-written NDJSON call proves process reachability, not Host integration.
-- Before a user-requested solve, read the loaded runtime's `isingq_modeling_guide_get` (also exposed by `isingq://modeling/qubo`) as the canonical target and confirmation policy. Its `target_guidance`, `solver_mode_policy` and `numeric_model_policy` govern local/cloud selection, the always-available local management action and refresh, the internal precise default without a normal mode-selection step, and evidence-based numerical/model boundaries; do not substitute installation instructions or legacy cloud rules for this policy. Submit only after explicit confirmation of the current task; technical matrix/hash details are available on request.
+- Before a user-requested solve, read the loaded runtime's `isingq_modeling_guide_get` (also exposed by `isingq://modeling/qubo`) as the canonical target and confirmation policy. Prefer `isingq_solve` (supporting OR hybrid solving and QUBO) on 1.0.x runtimes. Ordinary MCP guidance provides `capabilities` and ordinary workflow guidance, while technical MCP and native DSH guidance additionally expose `target_guidance`, `solver_mode_policy`, and `numeric_model_policy`; together they govern hybrid/local/cloud selection, zero-upload single-step preparation (`prepare` omits `precheck_consent` and goes directly to the single solve confirmation), single-step `confirm_payment` submission for paid cloud tasks after presenting the live quote/time limit/freeze-settlement rules (automatically running free validation or native file import before creating a task, stopping with zero spend on failure; explicit `precheck_consent` / `precheck` is only for user-requested free precheck previews), free cloud or local `confirm`, the always-available local management action and refresh on matrix paths, the internal precise default without a normal mode-selection step, and evidence-based numerical/model boundaries; do not substitute installation instructions or legacy cloud rules for this policy. Submit only after explicit confirmation of the current task; technical matrix/hash details are available on request.
 
-- Before cloud submission, ask the user to choose payment explicitly: `solver_options.use_credit=true` uses compute credits (算力券); `false` uses the account balance. Never fill a missing payment choice or switch payment automatically. Read historical tasks with poll/get; check the original task before changing payment or any other submission parameter.
+- Before paid cloud submission, ask the user to choose an available payment method from the live quote (in `isingq_solve`, `confirm_payment` binds `credits` or `balance` to the current quote; in legacy technical calls, `solver_options.use_credit=true` uses compute credits / 算力券 and `false` uses the account balance). Free cloud targets and local devices use `confirm` without payment selection. Never fill a missing payment choice, switch payment automatically, or infer submission consent from payment preferences. Read historical tasks with status/poll/get; check the original task before changing payment or any other submission parameter.
 - API Key setup steps in the distribution paths below apply only when the user requests cloud setup. Skip them for local-only use; local preparation and execution use the selected deployment's own requirements.
 
 ## Choose one distribution path
@@ -44,9 +44,9 @@ After one path reaches its acceptance criteria, stop. Do not install another Plu
 
 ## Codex Plugin path
 
-1. Do not download a binary or edit Codex MCP configuration. The installed Plugin already registers its bundled source MCP.
+1. Do not download a binary or edit Codex MCP configuration. The installed Plugin already registers its MCP entrypoint (via bundled source or npx depending on the Marketplace package).
 2. Obtain the loaded server or Plugin version and verify the native tool catalog against the version/entrypoint table in HOSTS.md.
-3. With user approval, call parameter-free `isingq_api_key_setup`. Existing readable local configuration may return `already_configured`.
+3. With user approval, call parameter-free `isingq_api_key_setup`. Existing readable configuration returns `available` on ordinary MCP or `already_configured` on technical/DSH entrypoints (`saved` / `configured` when newly written).
 4. Call `isingq_knowledge_get` with `topic="company"` as the non-network smoke test.
 
 If the native tool is not already visible, this path is not selected. Do not infer that a Plugin is installed merely from files on disk.
@@ -86,13 +86,13 @@ Use source only for development or as the declared fallback above. If the Skill 
 
 For local-only use, run `npm ci` and `node bin/isingq-mcp.js config --json` from the repository root, import the result into exactly one Host, and reconnect. Skip the desktop scripts below, which configure a cloud Key.
 
-When cloud setup is requested and private Key input is approved, run the repository script for the current desktop OS with exactly one target Host:
+When cloud setup is requested and private Key input is approved, run the Skill's repository script from the repository root for the current desktop OS with exactly one target Host:
 
-- macOS: `ISINGQ_MCP_TARGET_HOST='<target-host>' sh scripts/install-macos.sh`
-- Linux desktop: `ISINGQ_MCP_TARGET_HOST='<target-host>' sh scripts/install-linux.sh`
-- Windows PowerShell: `$env:ISINGQ_MCP_TARGET_HOST='<target-host>'; powershell -NoProfile -ExecutionPolicy Bypass -File scripts/install-windows.ps1`
+- macOS: `ISINGQ_MCP_TARGET_HOST='<target-host>' sh skills/install-isingq-mcp/scripts/install-macos.sh`
+- Linux desktop: `ISINGQ_MCP_TARGET_HOST='<target-host>' sh skills/install-isingq-mcp/scripts/install-linux.sh`
+- Windows PowerShell: `$env:ISINGQ_MCP_TARGET_HOST='<target-host>'; powershell -NoProfile -ExecutionPolicy Bypass -File skills/install-isingq-mcp/scripts/install-windows.ps1`
 
-The source scripts require Node.js 18.17+ and npm, install only the checked-out tree, preserve local records, and may open the private Key prompt. They do not perform Release checksum verification.
+The source scripts require Node.js 18.17+ and npm, install the checked-out tree and its declared runtime dependencies (via `npm install --global --install-links`, without requiring pre-installed `node_modules`), preserve local records, and may open the private Key prompt. They do not perform Release checksum verification.
 
 ## Acceptance state
 
@@ -112,7 +112,7 @@ Report one final object using this path-neutral schema:
 ```
 
 - `runtime_available`: the selected Plugin/package/binary/server can actually initialize; it does not mean a native binary exists.
-- `api_key_configured`: a non-empty local Key is privately stored and readable. It does not prove that the Key is accepted by the remote API.
+- `api_key_configured`: a non-empty Key is readable by the current runtime (either stored in the private local file or preconfigured via `ISINGQ_API_KEY`). It does not prove that the Key is accepted by the remote API.
 - `host_registered`: the selected Host accepted the source configuration, manual import, or native Plugin registration.
 - `tools_loaded`: the Host exposes the tool catalog for the observed version and entrypoint; check both names and counts against HOSTS.md. A CLI or NDJSON harness test cannot set this to true.
 - `loaded_version`: the version observed from the loaded server, Plugin manager, or binary. Do not substitute a version merely read from repository files.

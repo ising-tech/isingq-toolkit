@@ -1,5 +1,5 @@
 {
-  "knowledge_version": "2026-11-03",
+  "knowledge_version": "2026-12-26",
   "sources": [
     {
       "id": "official.home",
@@ -83,7 +83,7 @@
       "title": "isingq-mcp 本地数据流与求解契约",
       "type": "local-contract",
       "uri": "isingq://security/data-flow",
-      "last_verified": "2026-11-03"
+      "last_verified": "2026-12-26"
     }
   ]
 }

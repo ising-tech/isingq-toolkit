@@ -198,6 +198,15 @@ function build(document, render) {
     return { rank, id: candidate.id, objective_value: candidate.verification.objective_value };
   });
   const ranking = topK === null || topK >= fullRanking.length ? fullRanking : fullRanking.filter(row => row.rank <= topK);
+  const selection = { top_k: topK, provided_count: entries.length, feasible_count: ordered.length, infeasible_count: entries.length - ordered.length,
+    returned_count: ranking.length, boundary_ties_included: topK !== null && ranking.length > topK };
+  const input_digests = { algorithm: 'sha256', encoding: 'sorted_object_keys_json_v1', model_sha256: digest(model), data_sha256: digest(data), model_data_sha256: modelDataDigest,
+    candidates_sha256: digest(entries), baseline_sha256: baseline?.assignment_sha256 ?? null, document_sha256: digest(document) };
+  const summarySource = { objective_sense: model.objective.sense, input_digests, baseline, candidates, ranking, selection };
+  const visible_summary = visibleSummary(summarySource, model);
+  const visible_summary_markdown = render ? renderVisibleSummary(visible_summary) : undefined;
+  // Place compact selection, ranking and visible_summary_markdown ahead of verbose
+  // per-candidate payloads so ordinary host truncation keeps ranking and summary visible.
   const report = {
     report_contract_version: VERIFIED_REPORT_CONTRACT_VERSION,
     scope: 'provided_candidates',
@@ -206,21 +215,21 @@ function build(document, render) {
       additional_claims_verified: false, missing_data_assessment: 'not_performed' },
     model_id: model.id,
     objective_sense: model.objective.sense,
-    input_digests: { algorithm: 'sha256', encoding: 'sorted_object_keys_json_v1', model_sha256: digest(model), data_sha256: digest(data), model_data_sha256: modelDataDigest,
-      candidates_sha256: digest(entries), baseline_sha256: baseline?.assignment_sha256 ?? null, document_sha256: digest(document) },
-    baseline, candidates, ranking,
-    selection: { top_k: topK, provided_count: entries.length, feasible_count: ordered.length, infeasible_count: entries.length - ordered.length,
-      returned_count: ranking.length, boundary_ties_included: topK !== null && ranking.length > topK },
+    selection,
+    ranking,
+    ...(render ? { visible_summary_markdown } : {}),
+    visible_summary,
+    input_digests,
+    baseline,
+    candidates,
   };
-  report.visible_summary = visibleSummary(report, model);
   if (!render) return report;
-  report.visible_summary_markdown = renderVisibleSummary(report.visible_summary);
   const markdown = renderReport(report, model);
   return { ...report, report_markdown: markdown, report_artifact: {
     artifact_contract_version: VERIFIED_REPORT_ARTIFACT_CONTRACT_VERSION, renderer_version: REPORT_RENDERER_VERSION,
-    visible_summary_sha256: crypto.createHash('sha256').update(report.visible_summary_markdown, 'utf8').digest('hex'),
+    visible_summary_sha256: crypto.createHash('sha256').update(visible_summary_markdown, 'utf8').digest('hex'),
     encoding: 'utf8', digest_encoding: 'utf8_bytes', content_sha256: crypto.createHash('sha256').update(markdown, 'utf8').digest('hex'),
-    size_bytes: Buffer.byteLength(markdown, 'utf8'), input_document_sha256: report.input_digests.document_sha256,
+    size_bytes: Buffer.byteLength(markdown, 'utf8'), input_document_sha256: input_digests.document_sha256,
   } };
 }
 function buildVerifiedReport(document, options = {}) {

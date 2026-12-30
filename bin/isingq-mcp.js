@@ -36,7 +36,7 @@ function usage() {
 
 Usage:
   isingq-mcp update-check [--refresh]  Check official stable release (no installation)
-  isingq-mcp serve [--technical]
+  isingq-mcp serve [--technical | --workbuddy]
   isingq-mcp onboard
   isingq-mcp setup
   isingq-mcp setup --stdin
@@ -148,9 +148,20 @@ function configureNamedHost(name, command = mcpCommand()) {
 }
 
 async function main(argv = process.argv.slice(2)) {
-  if (argv.length === 0 || (argv[0] === 'serve' && (argv.length === 1 || (argv.length === 2 && argv[1] === '--technical')))) {
-    await serve(undefined, { tools_profile: argv.includes('--technical') ? 'technical' : 'normal' });
+  if (argv.length === 0) {
+    await serve(undefined, { tools_profile: 'normal' });
     return 0;
+  }
+  if (argv[0] === 'serve') {
+    const flags = argv.slice(1);
+    if (flags.includes('--technical') && flags.includes('--workbuddy')) {
+      throw new Error('serve 的 --workbuddy 与 --technical 互斥，请只选择一个。');
+    }
+    if (flags.length === 0 || (flags.length === 1 && (flags[0] === '--technical' || flags[0] === '--workbuddy'))) {
+      const tools_profile = flags[0] === '--technical' ? 'technical' : flags[0] === '--workbuddy' ? 'workbuddy' : 'normal';
+      await serve(undefined, { tools_profile });
+      return 0;
+    }
   }
   if (argv.length === 1 && ['-h', '--help', 'help'].includes(argv[0])) {
     process.stdout.write(usage());

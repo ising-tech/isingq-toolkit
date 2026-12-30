@@ -43,8 +43,8 @@ const TOOL_DEFINITIONS = [
   },
   {
     name: 'isingq_modeling_guide_get',
-    title: '获取 IsingQ QUBO 建模引导',
-    description: '获取伊辛智能 IsingQ 的本地 QUBO 建模步骤指导；不编译业务模型，不生成变量编码或约束系数。',
+    title: '获取 IsingQ 建模引导（OR 与 QUBO）',
+    description: '获取伊辛智能 IsingQ 的本地建模步骤指导与当前主机能力（支持原始运筹模型 OR 混合求解与 QUBO）；不编译业务模型，不生成变量编码或约束系数。',
     inputSchema: {
       type: 'object',
       properties: { problem_summary: { type: 'string', maxLength: 4000 } },
@@ -179,7 +179,7 @@ const TOOL_DEFINITIONS = [
   {
     name: 'isingq_solve_result_get',
     title: '读取本地 IsingQ 求解结果',
-    description: '读取本机保存的 QUBO-only 求解状态、结果、execution_mode、billing.status 与来源信息；不联网，不自动断言业务可行或全局最优。历史无执行标识为 unknown；simulation 不是真实云任务，unverified 不证明已扣费或未扣费，不从 ID 或路径猜测。本地记录缺失时返回 solve_record_not_found；请核对任务 ID 和记录来源，不要因此重新提交任务。' + RECOVERY_GUIDANCE,
+    description: '读取本机保存的求解状态（含矩阵与混合求解记录）、结果、execution_mode、billing.status 与来源信息；不联网，不自动断言业务可行或全局最优。历史无执行标识为 unknown；simulation 不是真实云任务，unverified 不证明已扣费或未扣费，不从 ID 或路径猜测。本地记录缺失时返回 solve_record_not_found；请核对任务 ID 和记录来源，不要因此重新提交任务。' + RECOVERY_GUIDANCE,
     inputSchema: {
       type: 'object',
       properties: { solve_id: { type: 'string' } },

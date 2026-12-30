@@ -20,14 +20,15 @@ test('user READMEs explain where to create and how to protect an API key', () =>
 
 test('DSH package publishes separate bilingual installation guides with current compatibility and data boundaries', () => {
   const chinese=read('packages/dsh-plugin/README.md'),english=read('packages/dsh-plugin/README.en.md');
-  assert.match(chinese, /\[English\]\(README.en.md\)/);
-  assert.match(english, /\[简体中文\]\(README.md\)/);
+  assert.match(chinese, /\[English\]\(https:\/\/github\.com\/ising-tech\/isingq-toolkit\/blob\/main\/packages\/dsh-plugin\/README\.en\.md\)/);
+  assert.match(english, /\[简体中文\]\(https:\/\/github\.com\/ising-tech\/isingq-toolkit\/blob\/main\/packages\/dsh-plugin\/README\.md\)/);
   assert.match(chinese,/插件 → 添加插件/);assert.match(english,/Plugins → Add plugin/);
   for(const content of [chinese,english]) {
   assert.match(content, /Applications\/DeepSeek Harness\.app\/Contents\/Resources\/runtime\/cli\/bin\/dsh/);
   assert.match(content, /plugin --profile <profile> add @ising-tech\/isingq-dsh-plugin/);
-  assert.match(content, />=0\.1\.0-rc\.7 <0\.3\.0-0/);
-  assert.match(content, /\*\*21 (?:tools|个工具)\*\*/);
+  assert.match(content, />=0\.1\.0-rc\.7 <2\.0\.0-0 \|\| >=0\.2\.2-rc\.5 <0\.2\.2 \|\| >=0\.3\.0-rc\.1 <0\.3\.0 \|\| >=0\.4\.0-rc\.1 <0\.4\.0/);
+  assert.match(content, /\*\*22 (?:tools|个工具)\*\*/);
+  assert.match(content, /isingq_solve/);
   assert.match(content, /plugin --profile <profile> remove @ising-tech\/isingq-dsh-plugin/);
   assert.match(content, /fully quit|完全退出/);
   assert.match(content,/Profile configuration, and logs|Profile 配置或日志/);
@@ -42,7 +43,11 @@ test('root READMEs link the native DSH package while its own guides own the comp
     assert.match(content, /packages\/dsh-plugin#readme/);
   }
   const pkg=JSON.parse(read('packages/dsh-plugin/package.json'));
-  for(const file of ['packages/dsh-plugin/README.md','packages/dsh-plugin/README.en.md']) assert.ok(read(file).includes(pkg.engines.dsh),file);
+  for(const file of ['packages/dsh-plugin/README.md','packages/dsh-plugin/README.en.md']) {
+    const content = read(file);
+    assert.ok(content.includes(pkg.engines.dsh),file);
+    assert.ok(content.includes(pkg.peerDependencies['@deepseek-ai/dsh-tools']),file);
+  }
   for(const resource of ['isingq_resource_list','isingq_resource_read']) assert.ok(read('docs/DEVELOPMENT.md').includes(resource));
 });
 
@@ -119,8 +124,8 @@ test('concise READMEs link the shared mathematical contracts instead of duplicat
     assert.match(read(file),/packages\/core\/README.md/);
   }
   for(const file of ['packages/core/README.md','packages/core/README.en.md']) {
-    assert.match(read(file),/\]\(MODEL-DIGEST.md\)/);
-    assert.match(read(file),/\]\(API.md\)/);
+    assert.match(read(file),/\]\(https:\/\/github\.com\/ising-tech\/isingq-toolkit\/blob\/main\/packages\/core\/MODEL-DIGEST\.md\)/);
+    assert.match(read(file),/\]\(https:\/\/github\.com\/ising-tech\/isingq-toolkit\/blob\/main\/packages\/core\/API\.md\)/);
   }
   assert.match(read('packages/core/MODEL-DIGEST.md'),/QUBO_CONTRACT_VERSION/);
   assert.match(read('packages/core/API.md'),/objectiveEnergy/);

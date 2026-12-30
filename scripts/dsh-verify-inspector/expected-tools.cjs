@@ -10,6 +10,7 @@ module.exports = Object.freeze([
   'isingq_report_verify',
   'isingq_resource_list',
   'isingq_resource_read',
+  'isingq_solve',
   'isingq_solve_poll',
   'isingq_solve_records_list',
   'isingq_solve_result_get',

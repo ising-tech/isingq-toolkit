@@ -1,7 +1,7 @@
 {
   "author": "ising-tech",
   "authorUrl": "https://github.com/ising-tech",
-  "description": "Local-first MCP for public IsingQ knowledge, guided QUBO modeling, validation, and user-confirmed solving with a personal API Key.",
+  "description": "Local-first MCP for public IsingQ knowledge, guided OR hybrid and QUBO modeling, validation, and user-confirmed solving with a personal API Key.",
   "homepage": "https://github.com/ising-tech/isingq-toolkit#readme",
   "icon": "https://raw.githubusercontent.com/ising-tech/isingq-toolkit/main/plugins/isingq-mcp/assets/isingq-icon.png",
   "identifier": "ising-tech-isingq-toolkit",
@@ -176,8 +176,8 @@
     {
       "uri": "isingq://modeling/qubo",
       "name": "isingq-qubo-modeling",
-      "title": "QUBO 建模与解释规则",
-      "description": "变量、约束、Penalty、Agent/Host 确认责任和结果解释契约。",
+      "title": "IsingQ 建模与求解规则（OR 与 QUBO）",
+      "description": "原始运筹模型（OR 混合求解）与 QUBO 变量、约束、Penalty、Agent/Host 确认责任和结果解释契约。",
       "mimeType": "text/markdown",
       "annotations": {
         "audience": [
@@ -191,7 +191,7 @@
       "uri": "isingq://security/data-flow",
       "name": "isingq-data-flow",
       "title": "IsingQ MCP 数据流与安全边界",
-      "description": "API Key、知识查询、QUBO 矩阵和求解结果的本地与远端边界。",
+      "description": "API Key、知识查询、OR 混合求解预检/导入、QUBO 矩阵与求解结果的本地与远端边界。",
       "mimeType": "text/markdown",
       "annotations": {
         "audience": [
@@ -365,8 +365,8 @@
     },
     {
       "name": "isingq_modeling_guide_get",
-      "title": "获取 IsingQ QUBO 建模引导",
-      "description": "获取伊辛智能 IsingQ 的本地 QUBO 建模步骤指导；不编译业务模型，不生成变量编码或约束系数。",
+      "title": "获取 IsingQ 建模引导（OR 与 QUBO）",
+      "description": "获取伊辛智能 IsingQ 的本地建模步骤指导与当前主机能力（支持原始运筹模型 OR 混合求解与 QUBO）；不编译业务模型，不生成变量编码或约束系数。",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -434,7 +434,7 @@
         "properties": {
           "qubo": {
             "type": "object",
-            "description": "稀疏QUBO输入；仅num_bits必填。省略默认项是合法输入，规范化补默认值不构成模型修复。",
+            "description": "稀疏QUBO输入；仅num_bits必填，索引均0基（0至num_bits-1）。省略默认项是合法输入，规范化补默认值不构成模型修复。",
             "properties": {
               "num_bits": {
                 "type": "integer",
@@ -444,14 +444,45 @@
               "linear": {
                 "type": "array",
                 "items": {
-                  "type": "object"
+                  "type": "object",
+                  "properties": {
+                    "index": {
+                      "type": "integer",
+                      "minimum": 0
+                    },
+                    "coefficient": {
+                      "type": "number"
+                    }
+                  },
+                  "required": [
+                    "index",
+                    "coefficient"
+                  ]
                 },
                 "default": []
               },
               "quadratic": {
                 "type": "array",
                 "items": {
-                  "type": "object"
+                  "type": "object",
+                  "properties": {
+                    "i": {
+                      "type": "integer",
+                      "minimum": 0
+                    },
+                    "j": {
+                      "type": "integer",
+                      "minimum": 0
+                    },
+                    "coefficient": {
+                      "type": "number"
+                    }
+                  },
+                  "required": [
+                    "i",
+                    "j",
+                    "coefficient"
+                  ]
                 },
                 "default": []
               },
@@ -468,6 +499,15 @@
                 "items": {
                   "type": "object",
                   "properties": {
+                    "index": {
+                      "type": "integer",
+                      "minimum": 0
+                    },
+                    "name": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 200
+                    },
                     "meaning": {
                       "type": [
                         "string",
@@ -476,7 +516,11 @@
                       "maxLength": 4096,
                       "description": "可省略；说明文字最多4096字符，不接受隐式字符串转换。"
                     }
-                  }
+                  },
+                  "required": [
+                    "index",
+                    "name"
+                  ]
                 },
                 "default": []
               }
@@ -558,7 +602,7 @@
               },
               "qubo": {
                 "type": "object",
-                "description": "稀疏QUBO输入；仅num_bits必填。省略默认项是合法输入，规范化补默认值不构成模型修复。",
+                "description": "稀疏QUBO输入；仅num_bits必填，索引均0基（0至num_bits-1）。省略默认项是合法输入，规范化补默认值不构成模型修复。",
                 "properties": {
                   "num_bits": {
                     "type": "integer",
@@ -568,14 +612,45 @@
                   "linear": {
                     "type": "array",
                     "items": {
-                      "type": "object"
+                      "type": "object",
+                      "properties": {
+                        "index": {
+                          "type": "integer",
+                          "minimum": 0
+                        },
+                        "coefficient": {
+                          "type": "number"
+                        }
+                      },
+                      "required": [
+                        "index",
+                        "coefficient"
+                      ]
                     },
                     "default": []
                   },
                   "quadratic": {
                     "type": "array",
                     "items": {
-                      "type": "object"
+                      "type": "object",
+                      "properties": {
+                        "i": {
+                          "type": "integer",
+                          "minimum": 0
+                        },
+                        "j": {
+                          "type": "integer",
+                          "minimum": 0
+                        },
+                        "coefficient": {
+                          "type": "number"
+                        }
+                      },
+                      "required": [
+                        "i",
+                        "j",
+                        "coefficient"
+                      ]
                     },
                     "default": []
                   },
@@ -592,6 +667,15 @@
                     "items": {
                       "type": "object",
                       "properties": {
+                        "index": {
+                          "type": "integer",
+                          "minimum": 0
+                        },
+                        "name": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 200
+                        },
                         "meaning": {
                           "type": [
                             "string",
@@ -600,7 +684,11 @@
                           "maxLength": 4096,
                           "description": "可省略；说明文字最多4096字符，不接受隐式字符串转换。"
                         }
-                      }
+                      },
+                      "required": [
+                        "index",
+                        "name"
+                      ]
                     },
                     "default": []
                   }
@@ -974,7 +1062,7 @@
         "properties": {
           "qubo": {
             "type": "object",
-            "description": "稀疏QUBO输入；仅num_bits必填。省略默认项是合法输入，规范化补默认值不构成模型修复。",
+            "description": "稀疏QUBO输入；仅num_bits必填，索引均0基（0至num_bits-1）。省略默认项是合法输入，规范化补默认值不构成模型修复。",
             "properties": {
               "num_bits": {
                 "type": "integer",
@@ -984,14 +1072,45 @@
               "linear": {
                 "type": "array",
                 "items": {
-                  "type": "object"
+                  "type": "object",
+                  "properties": {
+                    "index": {
+                      "type": "integer",
+                      "minimum": 0
+                    },
+                    "coefficient": {
+                      "type": "number"
+                    }
+                  },
+                  "required": [
+                    "index",
+                    "coefficient"
+                  ]
                 },
                 "default": []
               },
               "quadratic": {
                 "type": "array",
                 "items": {
-                  "type": "object"
+                  "type": "object",
+                  "properties": {
+                    "i": {
+                      "type": "integer",
+                      "minimum": 0
+                    },
+                    "j": {
+                      "type": "integer",
+                      "minimum": 0
+                    },
+                    "coefficient": {
+                      "type": "number"
+                    }
+                  },
+                  "required": [
+                    "i",
+                    "j",
+                    "coefficient"
+                  ]
                 },
                 "default": []
               },
@@ -1008,6 +1127,15 @@
                 "items": {
                   "type": "object",
                   "properties": {
+                    "index": {
+                      "type": "integer",
+                      "minimum": 0
+                    },
+                    "name": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 200
+                    },
                     "meaning": {
                       "type": [
                         "string",
@@ -1016,7 +1144,11 @@
                       "maxLength": 4096,
                       "description": "可省略；说明文字最多4096字符，不接受隐式字符串转换。"
                     }
-                  }
+                  },
+                  "required": [
+                    "index",
+                    "name"
+                  ]
                 },
                 "default": []
               }
@@ -1208,7 +1340,7 @@
     {
       "name": "isingq_solve_result_get",
       "title": "读取本地 IsingQ 求解结果",
-      "description": "读取本机保存的 QUBO-only 求解状态、结果、execution_mode、billing.status 与来源信息；不联网，不自动断言业务可行或全局最优。历史无执行标识为 unknown；simulation 不是真实云任务，unverified 不证明已扣费或未扣费，不从 ID 或路径猜测。本地记录缺失时返回 solve_record_not_found；请核对任务 ID 和记录来源，不要因此重新提交任务。诊断只能引用实际error字段：recovery.diagnostic_evidence标明provider_message是否存在及来源；缺失时仅用已有phase/http_status，不能说平台给过脱敏提示；simulation提示是模拟诊断，unknown来源未核实。恢复必须消费 recovery（isingq-recovery-v1）：幂等键仅在本地存储去重，create_task 未向远端传此键，不承诺后端防重复或防扣费。unknown 禁止原键重试、换键、作废后新建；poll/get 此时仅读本地，需要平台控制台/支持人工核对。rejected（含 HTTP400）原键仍占用；根因未核实时先诊断/人工核查，不把规范化等价改写当已核实修复来建议新任务；用户主动新任务仍按已有确认流程处理；只有 recovery.same_key_retry_allowed=true 的未创建失败可以修复后原模型原参数原键重试。observation.remote_request_performed 只描述本次是否远端轮询，不表示费用已核实。",
+      "description": "读取本机保存的求解状态（含矩阵与混合求解记录）、结果、execution_mode、billing.status 与来源信息；不联网，不自动断言业务可行或全局最优。历史无执行标识为 unknown；simulation 不是真实云任务，unverified 不证明已扣费或未扣费，不从 ID 或路径猜测。本地记录缺失时返回 solve_record_not_found；请核对任务 ID 和记录来源，不要因此重新提交任务。诊断只能引用实际error字段：recovery.diagnostic_evidence标明provider_message是否存在及来源；缺失时仅用已有phase/http_status，不能说平台给过脱敏提示；simulation提示是模拟诊断，unknown来源未核实。恢复必须消费 recovery（isingq-recovery-v1）：幂等键仅在本地存储去重，create_task 未向远端传此键，不承诺后端防重复或防扣费。unknown 禁止原键重试、换键、作废后新建；poll/get 此时仅读本地，需要平台控制台/支持人工核对。rejected（含 HTTP400）原键仍占用；根因未核实时先诊断/人工核查，不把规范化等价改写当已核实修复来建议新任务；用户主动新任务仍按已有确认流程处理；只有 recovery.same_key_retry_allowed=true 的未创建失败可以修复后原模型原参数原键重试。observation.remote_request_performed 只描述本次是否远端轮询，不表示费用已核实。",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -1358,14 +1490,45 @@
               "linear": {
                 "type": "array",
                 "items": {
-                  "type": "object"
+                  "type": "object",
+                  "properties": {
+                    "index": {
+                      "type": "integer",
+                      "minimum": 0
+                    },
+                    "coefficient": {
+                      "type": "number"
+                    }
+                  },
+                  "required": [
+                    "index",
+                    "coefficient"
+                  ]
                 },
                 "default": []
               },
               "quadratic": {
                 "type": "array",
                 "items": {
-                  "type": "object"
+                  "type": "object",
+                  "properties": {
+                    "i": {
+                      "type": "integer",
+                      "minimum": 0
+                    },
+                    "j": {
+                      "type": "integer",
+                      "minimum": 0
+                    },
+                    "coefficient": {
+                      "type": "number"
+                    }
+                  },
+                  "required": [
+                    "i",
+                    "j",
+                    "coefficient"
+                  ]
                 },
                 "default": []
               },
@@ -1382,6 +1545,15 @@
                 "items": {
                   "type": "object",
                   "properties": {
+                    "index": {
+                      "type": "integer",
+                      "minimum": 0
+                    },
+                    "name": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 200
+                    },
                     "meaning": {
                       "type": [
                         "string",
@@ -1390,7 +1562,11 @@
                       "maxLength": 4096,
                       "description": "可省略；说明文字最多4096字符，不接受隐式字符串转换。"
                     }
-                  }
+                  },
+                  "required": [
+                    "index",
+                    "name"
+                  ]
                 },
                 "default": []
               }
@@ -1588,14 +1764,45 @@
               "linear": {
                 "type": "array",
                 "items": {
-                  "type": "object"
+                  "type": "object",
+                  "properties": {
+                    "index": {
+                      "type": "integer",
+                      "minimum": 0
+                    },
+                    "coefficient": {
+                      "type": "number"
+                    }
+                  },
+                  "required": [
+                    "index",
+                    "coefficient"
+                  ]
                 },
                 "default": []
               },
               "quadratic": {
                 "type": "array",
                 "items": {
-                  "type": "object"
+                  "type": "object",
+                  "properties": {
+                    "i": {
+                      "type": "integer",
+                      "minimum": 0
+                    },
+                    "j": {
+                      "type": "integer",
+                      "minimum": 0
+                    },
+                    "coefficient": {
+                      "type": "number"
+                    }
+                  },
+                  "required": [
+                    "i",
+                    "j",
+                    "coefficient"
+                  ]
                 },
                 "default": []
               },
@@ -1612,6 +1819,15 @@
                 "items": {
                   "type": "object",
                   "properties": {
+                    "index": {
+                      "type": "integer",
+                      "minimum": 0
+                    },
+                    "name": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 200
+                    },
                     "meaning": {
                       "type": [
                         "string",
@@ -1620,7 +1836,11 @@
                       "maxLength": 4096,
                       "description": "可省略；说明文字最多4096字符，不接受隐式字符串转换。"
                     }
-                  }
+                  },
+                  "required": [
+                    "index",
+                    "name"
+                  ]
                 },
                 "default": []
               }
@@ -1818,14 +2038,45 @@
               "linear": {
                 "type": "array",
                 "items": {
-                  "type": "object"
+                  "type": "object",
+                  "properties": {
+                    "index": {
+                      "type": "integer",
+                      "minimum": 0
+                    },
+                    "coefficient": {
+                      "type": "number"
+                    }
+                  },
+                  "required": [
+                    "index",
+                    "coefficient"
+                  ]
                 },
                 "default": []
               },
               "quadratic": {
                 "type": "array",
                 "items": {
-                  "type": "object"
+                  "type": "object",
+                  "properties": {
+                    "i": {
+                      "type": "integer",
+                      "minimum": 0
+                    },
+                    "j": {
+                      "type": "integer",
+                      "minimum": 0
+                    },
+                    "coefficient": {
+                      "type": "number"
+                    }
+                  },
+                  "required": [
+                    "i",
+                    "j",
+                    "coefficient"
+                  ]
                 },
                 "default": []
               },
@@ -1842,6 +2093,15 @@
                 "items": {
                   "type": "object",
                   "properties": {
+                    "index": {
+                      "type": "integer",
+                      "minimum": 0
+                    },
+                    "name": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 200
+                    },
                     "meaning": {
                       "type": [
                         "string",
@@ -1850,7 +2110,11 @@
                       "maxLength": 4096,
                       "description": "可省略；说明文字最多4096字符，不接受隐式字符串转换。"
                     }
-                  }
+                  },
+                  "required": [
+                    "index",
+                    "name"
+                  ]
                 },
                 "default": []
               }
@@ -2393,7 +2657,7 @@
     {
       "name": "isingq_solve",
       "title": "准备、确认与查看本次业务求解",
-      "description": "建模产物与业务求解使用同一方法。model只做本机QUBO校验及三文件导出，不读目标、设备或凭据；要求求解准备时直接prepare，同时导出与准备，不必先model。model/prepare可提供model_markdown作为变量、业务目标、约束和公式说明；模型数学信息属于正常产物。首次建模／准备呈现modeling正文及实际文件入口，再附reply和全部操作；不要只剩求解摘要。结果reply是程序生成的本步业务回复，actions含完整业务label及现成call。用户明确要求准备求解时直接prepare，同时导出产物并准备目标；model仅用于只建模／只导出意图，不是求解前强制轮次，也不增加模型接受确认。prepare后先完成用户已经明确的业务选择。返回选项与用户指定的名称和来源无歧义相符时，沿该项现成call继续准备，不重复追问已知选择；已有明确付款选择也沿对应call复用，不代选资金、不擅自改变目标。选择不等于提交。在提交前准备阶段，仅在真正缺少目标或付款选择、遇到硬性阻断，或ready等待本次执行明确确认时，才呈现reply及全部动作并等待用户。只有用户明确确认当前内容才执行confirm；现成call不是授权证明。准备／管理／查询不提交，cancel仅停止提交前准备，受理未知不重建。较大模型从原业务文件通过本地建模程序生成qubo.json并计算实际字节SHA256，model／新prepare用qubo_file:{path,sha256}代替inline qubo，二者恰好选一个；文件位于Toolkit运行主机，无需聊天或工具参数展开矩阵。review_file仅是业务核验来源，不能代替QUBO输入。正常求解返回candidate_ready后，不以候选就绪作为最终答复：沿review现成call继续本地解码和业务复核，无需再询问用户是否解读，也不再次提交。Host从原建模上下文整理review.model（math-model-v1）、data及可选baseline；按原位索引使用x_0、x_1等变量，整数或其他编码通过bindings明确写出原解码表达式。程序从原记录取候选，不允许自行填写或替换本次赋值。仅在review现成call中补充业务核验信息，保留原关联不变。业务目标与QUBO含罚项的目标分开核对；不得反推或省略原约束来制造通过。缺原业务信息时保持未知，只补问业务缺项，不要求用户填写JSON、协议或内部参数。历史列表不批量复核。成功后直接呈现review返回reply中的完整方案、业务目标和约束复核，再基于这些事实解释业务含义；不只输出位串、状态或技术日志。模型内比较不说成实际收益，单个候选不声称全局最优；失败或不支持时保留原任务，说明未完成范围，不自动改模或重算。",
+      "description": "建模产物与业务求解使用同一方法。model只做本机模型校验及产物导出（QUBO导出三文件，OR导出model.md与or-model.json），不读目标、设备或凭据；要求求解准备时直接prepare，不必先model。hybrid_file 在确认提交（或显式预检导入）时导出，其他输入准备时导出。model/prepare可提供model_markdown作为变量、业务目标、约束和公式说明；模型数学信息属于正常产物。首次建模或准备有modeling时先按display展示正文及实际文件链接（原生文件未导出产物时展原文件摘要），再展reply核心摘要与报价/规则；选项只呈报一次（有原生问答卡片时由卡片承载且正文不重复列编号菜单，无该工具时保留reply文本菜单）。actions中的call仅供内部执行，禁止向用户展示函数、参数、请求号或确认引用。求解直接prepare，只建模用model。先完成已明确的业务选择。名称和来源无歧义时沿现成call继续准备，不重复追问。已有付款偏好可复用，选择不等于提交。仅缺少目标或付款、待授权外发、硬性阻断或ready待确认时，呈现reply并等待用户。正式确认或选目标须先展正文、报价与规则；有原生问答工具（如ask_user_question）时单题呈报全部actions且正文不重复列选项，无该工具时保留reply文本菜单，禁跳正文弹窗；预检征询用纯文字。付费时先展示报价、时限、冻结与无解计费条件。用户看过本次摘要并明确选择具体付款方式求解，才沿对应confirm_payment提交，不再追问。仅有付款偏好不能提交。旧funding不提交。其他目标仍须明确确认后才执行confirm。修改模型走revise并重新准备。选项只显示名称，不展示调用参数、JSON或标识符。confirm 和 confirm_payment 都需要本次明确确认，现成调用不能证明授权。准备／管理／查询不提交，cancel仅停止提交前准备，受理未知不重建。大模型由本地建模程序生成qubo.json和实际字节SHA256，用qubo_file:{path,sha256}代替inline qubo，不展开矩阵。review_file仅用于核验，不能代替QUBO输入。核对当前连接的 capabilities.or_model 和字段。OR 用 or_model、or_model_file 或原生 hybrid_file，不混矩阵和 review_file，不改投 QUBO。默认接入伊辛云混合求解（可由运行环境切换 SIT 或关闭）。普通求解 prepare 不上传模型，仅读能力与实时报价并直接进入唯一一次求解确认。用户确认付款提交时由程序先自动免费校验或导入（原文件留存当前账户），校验失败或超限直接停止、不冻结扣费。仅当用户主动要求先做免费预检/导入查看编码位数且明确同意外发时，才传 precheck_consent（validate_model/import_file）或执行 precheck。提交时冻结，不自动换付或重提。model/prepare 均未求解，只展示模型与状态，禁止自行补算候选解、目标值或最优性。正常求解返回candidate_ready后，不以候选就绪作为最终答复：沿review现成call继续本地解码和业务复核，无需再询问用户是否解读，也不再次提交。Host从原建模上下文整理review.model（math-model-v1）、data及可选baseline；按原位索引使用x_0、x_1等变量，整数或其他编码通过bindings明确写出原解码表达式。程序从原记录取候选，不允许自行填写或替换本次赋值。仅在review现成call中补充业务核验信息，保留原关联不变。业务目标与QUBO含罚项的目标分开核对；不得反推或省略原约束来制造通过。缺原业务信息时保持未知，只补问业务缺项，不要求用户填写JSON、协议或内部参数。历史列表不批量复核。成功后直接呈现review返回reply中的完整方案、业务目标和约束复核，再基于这些事实解释业务含义；不只输出位串、状态或技术日志。模型内比较不说成实际收益，单个候选不声称全局最优；失败或不支持时保留原任务，说明未完成范围，不自动改模或重算。",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -2402,9 +2666,12 @@
             "enum": [
               "model",
               "prepare",
+              "precheck",
               "choose",
               "funding",
               "confirm",
+              "confirm_payment",
+              "revise",
               "status",
               "review",
               "history",
@@ -2413,9 +2680,44 @@
               "cancel"
             ]
           },
+          "precheck_consent": {
+            "type": "string",
+            "enum": [
+              "validate_model",
+              "import_file"
+            ],
+            "description": "仅限 prepare，普通求解必须省略！普通 OR 与原生文件求解直接 prepare（省略此字段）即可读取能力与报价并进入唯一一次确认，提交时自动免费校验或导入；仅当用户主动要求先做免费预检/导入查看编码位数（不直接求解）且明确同意外发时，才传 validate_model 或 import_file。仅本次有效，不能授权提交。"
+          },
+          "time_limit": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "混合 prepare 的可选时限（整数秒），范围及默认值由当前服务返回。"
+          },
+          "hybrid_file": {
+            "type": "object",
+            "description": "仅限新 prepare（混合求解开启时）。原生模型文件（如 LP、MPS）路径和实际字节 SHA256，与其他模型输入及 review_file 互斥。Agent 可先本机读取并关联业务说明写入 model_markdown；默认 prepare 不上传文件，仅读报价并进入唯一一次确认，用户确认提交时再自动上传解析并留存到当前账户；仅当显式传入 precheck_consent: \"import_file\" 时在准备阶段上传并留存到当前账户。",
+            "properties": {
+              "path": {
+                "type": "string",
+                "minLength": 1,
+                "pattern": "^[^\\u0000-\\u001f\\u007f]+$",
+                "description": "Toolkit 本地普通文件路径，后缀须在当前混合服务支持的格式中。"
+              },
+              "sha256": {
+                "type": "string",
+                "pattern": "^[a-f0-9]{64}$",
+                "description": "该文件实际字节的完整小写SHA256，必填；由本地建模程序计算。"
+              }
+            },
+            "required": [
+              "path",
+              "sha256"
+            ],
+            "additionalProperties": false
+          },
           "review": {
             "type": "object",
-            "description": "原业务核验信息，由Host沿用建模上下文整理；不要求用户填写JSON。变量赋值由程序从原求解记录解码，不接收本次候选或自报结论。",
+            "description": "仅用于 QUBO 矩阵任务复核；OR 混合任务调用 review 时请省略此字段，仅传 solve_id 或 request_id。原业务核验信息，由Host沿用建模上下文整理；不要求用户填写JSON。变量赋值由程序从原求解记录解码，不接收本次候选或自报结论。",
             "properties": {
               "model": {
                 "type": "object",
@@ -2859,11 +3161,11 @@
           "model_markdown": {
             "type": "string",
             "maxLength": 200000,
-            "description": "Agent撰写的业务变量、目标、约束与数学公式说明，原样绑定本次模型。公式使用LaTeX行内$...$或独立$$...$$数学块（如\\sum、x_{10}），不用普通Σ_文本或代码围栏冒充数学排版。不是求解器内部参数；省略时只导出已知QUBO表达并标注业务语义未知。"
+            "description": "Agent撰写的业务变量、目标、约束与数学公式说明，原样绑定本次模型。公式使用LaTeX行内$...$或独立$$...$$数学块（如\\sum、x_{10}），不用普通Σ_文本或代码围栏冒充数学排版。不是求解器内部参数；省略时只导出已知模型表达并标注业务语义未知。"
           },
           "qubo": {
             "type": "object",
-            "description": "稀疏QUBO输入；仅num_bits必填。省略默认项是合法输入，规范化补默认值不构成模型修复。",
+            "description": "稀疏QUBO输入；仅num_bits必填，索引均0基（0至num_bits-1）。省略默认项是合法输入，规范化补默认值不构成模型修复。",
             "properties": {
               "num_bits": {
                 "type": "integer",
@@ -2873,14 +3175,45 @@
               "linear": {
                 "type": "array",
                 "items": {
-                  "type": "object"
+                  "type": "object",
+                  "properties": {
+                    "index": {
+                      "type": "integer",
+                      "minimum": 0
+                    },
+                    "coefficient": {
+                      "type": "number"
+                    }
+                  },
+                  "required": [
+                    "index",
+                    "coefficient"
+                  ]
                 },
                 "default": []
               },
               "quadratic": {
                 "type": "array",
                 "items": {
-                  "type": "object"
+                  "type": "object",
+                  "properties": {
+                    "i": {
+                      "type": "integer",
+                      "minimum": 0
+                    },
+                    "j": {
+                      "type": "integer",
+                      "minimum": 0
+                    },
+                    "coefficient": {
+                      "type": "number"
+                    }
+                  },
+                  "required": [
+                    "i",
+                    "j",
+                    "coefficient"
+                  ]
                 },
                 "default": []
               },
@@ -2897,6 +3230,15 @@
                 "items": {
                   "type": "object",
                   "properties": {
+                    "index": {
+                      "type": "integer",
+                      "minimum": 0
+                    },
+                    "name": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 200
+                    },
                     "meaning": {
                       "type": [
                         "string",
@@ -2905,7 +3247,11 @@
                       "maxLength": 4096,
                       "description": "可省略；说明文字最多4096字符，不接受隐式字符串转换。"
                     }
-                  }
+                  },
+                  "required": [
+                    "index",
+                    "name"
+                  ]
                 },
                 "default": []
               }
@@ -2917,7 +3263,204 @@
           },
           "qubo_file": {
             "type": "object",
-            "description": "model／新prepare与qubo恰好二选一。大模型由本地建模程序生成qubo.json和SHA256，只传文件描述；Toolkit读取同一份字节并校验摘要，不在工具参数或聊天展开矩阵。",
+            "description": "model／新prepare仅使用一种模型来源，与其他模型输入互斥。大模型由本地建模程序生成qubo.json和SHA256，只传文件描述；Toolkit读取同一份字节并校验摘要，不在工具参数或聊天展开矩阵。",
+            "properties": {
+              "path": {
+                "type": "string",
+                "minLength": 1,
+                "pattern": "^[^\\u0000-\\u001f\\u007f]+$",
+                "description": "Toolkit运行主机上的普通本地UTF-8 JSON文件路径；拒绝末级符号链接和非普通文件。"
+              },
+              "sha256": {
+                "type": "string",
+                "pattern": "^[a-f0-9]{64}$",
+                "description": "该文件实际字节的完整小写SHA256，必填；由本地建模程序计算。"
+              }
+            },
+            "required": [
+              "path",
+              "sha256"
+            ],
+            "additionalProperties": false
+          },
+          "or_model": {
+            "type": "object",
+            "description": "原始运筹模型 OR JSON。variables 按变量名声明 vtype，INTEGER 需 lb/ub，CONTINUOUS 另需 encode=true 和正数 precision。objective.sense 为 MINIMIZE 或 MAXIMIZE，支持 constant、linear 和以 x,y 为键的 quadratic。constraints 用 sense（=、<=、>=）、rhs 和对应系数。可选模型名请放在 or_model.name，不要传顶层 name。本机建模；混合求解可用时普通求解由 confirm_payment 自动免费校验并提交（主动预检需本次明确同意）。与其他模型输入及 review_file 互斥。",
+            "properties": {
+              "name": {
+                "type": "string",
+                "minLength": 1,
+                "description": "可选的模型名称。"
+              },
+              "variables": {
+                "type": "object",
+                "minProperties": 1,
+                "description": "变量定义映射（变量名不含逗号）。BINARY 可选 lb=0、ub=1、布尔 encode；INTEGER 须安全整数 lb/ub、可选布尔 encode；CONTINUOUS 须有限 lb/ub、显式 encode=true 及正有限 precision。",
+                "additionalProperties": {
+                  "oneOf": [
+                    {
+                      "type": "object",
+                      "properties": {
+                        "vtype": {
+                          "const": "BINARY"
+                        },
+                        "lb": {
+                          "const": 0
+                        },
+                        "ub": {
+                          "const": 1
+                        },
+                        "encode": {
+                          "type": "boolean"
+                        }
+                      },
+                      "required": [
+                        "vtype"
+                      ],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "vtype": {
+                          "const": "INTEGER"
+                        },
+                        "lb": {
+                          "type": "integer"
+                        },
+                        "ub": {
+                          "type": "integer"
+                        },
+                        "encode": {
+                          "type": "boolean"
+                        }
+                      },
+                      "required": [
+                        "vtype",
+                        "lb",
+                        "ub"
+                      ],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "vtype": {
+                          "const": "CONTINUOUS"
+                        },
+                        "lb": {
+                          "type": "number"
+                        },
+                        "ub": {
+                          "type": "number"
+                        },
+                        "encode": {
+                          "const": true
+                        },
+                        "precision": {
+                          "type": "number",
+                          "exclusiveMinimum": 0
+                        }
+                      },
+                      "required": [
+                        "vtype",
+                        "lb",
+                        "ub",
+                        "encode",
+                        "precision"
+                      ],
+                      "additionalProperties": false
+                    }
+                  ]
+                }
+              },
+              "objective": {
+                "type": "object",
+                "description": "目标函数定义：sense 为 MINIMIZE 或 MAXIMIZE，支持 constant、linear 与逗号二元键 quadratic（如 \"x,y\"）。",
+                "properties": {
+                  "sense": {
+                    "type": "string",
+                    "enum": [
+                      "MINIMIZE",
+                      "MAXIMIZE"
+                    ]
+                  },
+                  "constant": {
+                    "type": "number",
+                    "default": 0
+                  },
+                  "linear": {
+                    "type": "object",
+                    "additionalProperties": {
+                      "type": "number"
+                    },
+                    "default": {}
+                  },
+                  "quadratic": {
+                    "type": "object",
+                    "additionalProperties": {
+                      "type": "number"
+                    },
+                    "default": {}
+                  }
+                },
+                "required": [
+                  "sense"
+                ],
+                "additionalProperties": false
+              },
+              "constraints": {
+                "type": "array",
+                "description": "可选约束列表，每条须包含 sense（\"=\"、\"<=\"、\">=\"）与 rhs；允许省略或空 linear/quadratic 表示左侧为 0 的常量约束。",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "name": {
+                      "type": "string",
+                      "minLength": 1
+                    },
+                    "sense": {
+                      "type": "string",
+                      "enum": [
+                        "=",
+                        "<=",
+                        ">="
+                      ]
+                    },
+                    "rhs": {
+                      "type": "number"
+                    },
+                    "linear": {
+                      "type": "object",
+                      "additionalProperties": {
+                        "type": "number"
+                      }
+                    },
+                    "quadratic": {
+                      "type": "object",
+                      "additionalProperties": {
+                        "type": "number"
+                      }
+                    }
+                  },
+                  "required": [
+                    "sense",
+                    "rhs"
+                  ],
+                  "additionalProperties": false
+                },
+                "default": []
+              }
+            },
+            "required": [
+              "variables",
+              "objective"
+            ],
+            "additionalProperties": false
+          },
+          "or_model_file": {
+            "type": "object",
+            "description": "本机 OR JSON 文件描述，与其他模型输入互斥。使用模型文件的路径与实际字节 SHA256，不能混入 review_file。",
             "properties": {
               "path": {
                 "type": "string",
@@ -2941,7 +3484,7 @@
             "type": "string",
             "minLength": 1,
             "maxLength": 8000,
-            "description": "model/prepare时用简短自然语言说明当前业务目标与约束；不重复QUBO系数、编码清单或能量推断。完整模型由qubo或qubo_file提供。"
+            "description": "model/prepare时用简短自然语言说明当前业务目标与约束；不重复系数、编码清单或能量推断。使用一种模型来源，另可在混合求解开启的新 prepare 中单独使用 hybrid_file。"
           },
           "preferred_target": {
             "type": "string",
@@ -2966,7 +3509,7 @@
               "credits",
               "balance"
             ],
-            "description": "仅付费云目标funding使用：用户明确选择算力券或账户余额。"
+            "description": "confirm_payment 直接按本次报价和所选方式提交，仅在用户明确选择本次付款求解后沿用对应调用。旧 funding 只选资金，不授权提交。"
           },
           "solve_id": {
             "type": "string",
@@ -3007,14 +3550,41 @@
               }
             },
             "then": {
+              "required": [
+                "problem_summary"
+              ],
               "oneOf": [
                 {
                   "required": [
                     "qubo"
                   ],
                   "not": {
-                    "required": [
-                      "qubo_file"
+                    "anyOf": [
+                      {
+                        "required": [
+                          "qubo_file"
+                        ]
+                      },
+                      {
+                        "required": [
+                          "or_model"
+                        ]
+                      },
+                      {
+                        "required": [
+                          "or_model_file"
+                        ]
+                      },
+                      {
+                        "required": [
+                          "hybrid_file"
+                        ]
+                      },
+                      {
+                        "required": [
+                          "time_limit"
+                        ]
+                      }
                     ]
                   }
                 },
@@ -3023,11 +3593,256 @@
                     "qubo_file"
                   ],
                   "not": {
-                    "required": [
-                      "qubo"
+                    "anyOf": [
+                      {
+                        "required": [
+                          "qubo"
+                        ]
+                      },
+                      {
+                        "required": [
+                          "or_model"
+                        ]
+                      },
+                      {
+                        "required": [
+                          "or_model_file"
+                        ]
+                      },
+                      {
+                        "required": [
+                          "hybrid_file"
+                        ]
+                      },
+                      {
+                        "required": [
+                          "time_limit"
+                        ]
+                      }
+                    ]
+                  }
+                },
+                {
+                  "required": [
+                    "or_model"
+                  ],
+                  "not": {
+                    "anyOf": [
+                      {
+                        "required": [
+                          "qubo"
+                        ]
+                      },
+                      {
+                        "required": [
+                          "qubo_file"
+                        ]
+                      },
+                      {
+                        "required": [
+                          "or_model_file"
+                        ]
+                      },
+                      {
+                        "required": [
+                          "hybrid_file"
+                        ]
+                      },
+                      {
+                        "required": [
+                          "review_file"
+                        ]
+                      }
+                    ]
+                  }
+                },
+                {
+                  "required": [
+                    "or_model_file"
+                  ],
+                  "not": {
+                    "anyOf": [
+                      {
+                        "required": [
+                          "qubo"
+                        ]
+                      },
+                      {
+                        "required": [
+                          "qubo_file"
+                        ]
+                      },
+                      {
+                        "required": [
+                          "or_model"
+                        ]
+                      },
+                      {
+                        "required": [
+                          "hybrid_file"
+                        ]
+                      },
+                      {
+                        "required": [
+                          "review_file"
+                        ]
+                      }
+                    ]
+                  }
+                },
+                {
+                  "required": [
+                    "hybrid_file"
+                  ],
+                  "properties": {
+                    "action": {
+                      "const": "prepare"
+                    }
+                  },
+                  "not": {
+                    "anyOf": [
+                      {
+                        "required": [
+                          "qubo"
+                        ]
+                      },
+                      {
+                        "required": [
+                          "qubo_file"
+                        ]
+                      },
+                      {
+                        "required": [
+                          "or_model"
+                        ]
+                      },
+                      {
+                        "required": [
+                          "or_model_file"
+                        ]
+                      },
+                      {
+                        "required": [
+                          "review_file"
+                        ]
+                      }
                     ]
                   }
                 }
+              ]
+            }
+          },
+          {
+            "if": {
+              "properties": {
+                "action": {
+                  "const": "precheck"
+                }
+              }
+            },
+            "then": {
+              "required": [
+                "request_id",
+                "confirmation_ref"
+              ]
+            }
+          },
+          {
+            "if": {
+              "required": [
+                "time_limit"
+              ]
+            },
+            "then": {
+              "properties": {
+                "action": {
+                  "const": "prepare"
+                }
+              }
+            }
+          },
+          {
+            "if": {
+              "required": [
+                "precheck_consent"
+              ]
+            },
+            "then": {
+              "properties": {
+                "action": {
+                  "const": "prepare"
+                }
+              },
+              "oneOf": [
+                {
+                  "properties": {
+                    "precheck_consent": {
+                      "const": "import_file"
+                    }
+                  },
+                  "required": [
+                    "hybrid_file"
+                  ],
+                  "not": {
+                    "required": [
+                      "request_id"
+                    ]
+                  }
+                },
+                {
+                  "properties": {
+                    "precheck_consent": {
+                      "const": "validate_model"
+                    }
+                  },
+                  "oneOf": [
+                    {
+                      "required": [
+                        "or_model"
+                      ]
+                    },
+                    {
+                      "required": [
+                        "or_model_file"
+                      ]
+                    },
+                    {
+                      "required": [
+                        "request_id"
+                      ]
+                    }
+                  ]
+                }
+              ]
+            }
+          },
+          {
+            "if": {
+              "properties": {
+                "action": {
+                  "const": "confirm_payment"
+                }
+              }
+            },
+            "then": {
+              "required": [
+                "request_id",
+                "confirmation_ref",
+                "payment"
+              ]
+            }
+          },
+          {
+            "if": {
+              "properties": {
+                "action": {
+                  "const": "revise"
+                }
+              }
+            },
+            "then": {
+              "required": [
+                "request_id"
               ]
             }
           }
@@ -3082,5 +3897,5 @@
       }
     }
   ],
-  "version": "0.9.1"
+  "version": "1.0.0"
 }
