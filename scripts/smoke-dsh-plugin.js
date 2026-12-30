@@ -45,10 +45,11 @@ async function main() {
 
   const plugin = await import(pathToFileURL(path.join(directory, 'plugin.mjs')));
   const tools = [];
-  plugin.apply({ tools: { register(tool) { tools.push(tool); } } });
+  plugin.apply({ tools: { register(tool) { tools.push(tool); } } }, { backgroundUpdates: null });
 
   const expected = [
     ...TOOL_DEFINITIONS.map((definition) => definition.name),
+    'isingq_solve',
     'isingq_resource_list',
     'isingq_resource_read',
   ].sort();
@@ -65,6 +66,10 @@ async function main() {
   const validate = tools.find((tool) => tool.name === 'isingq_qubo_validate');
   const summary = await validate.execute({ qubo: { num_bits: 1 } });
   assert.equal(summary.num_bits, 1);
+
+  const guided = tools.find(tool => tool.name === 'isingq_solve');
+  const modeled = await guided.execute({ action: 'model', problem_summary: 'Offline smoke', qubo: { num_bits: 1 } });
+  assert.equal(modeled.status, 'modeled');
 
   console.log(`ok: ${tools.length} tools on @deepseek-ai/dsh-tools@${installed}`);
 }

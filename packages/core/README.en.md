@@ -1,14 +1,14 @@
 # @ising-tech/isingq-core
 
-Node.js SDK for integration developers, providing QUBO modeling guidance, validation, matrix export, objective evaluation, variable decoding, and cloud or private-network local solver integration. MCP, DSH, and the expert CLI share this package.
+Node.js SDK for integration developers, providing OR hybrid and QUBO modeling guidance, validation, matrix export, objective evaluation, variable decoding, and cloud or private-network local solver integration. MCP, DSH, and the expert CLI share this package.
 
-[简体中文](README.md) · English
+[简体中文](https://github.com/ising-tech/isingq-toolkit/blob/main/packages/core/README.md) · English
 
 Agent users can use [MCP](https://www.npmjs.com/package/@ising-tech/isingq-mcp) or the [DSH Plugin](https://www.npmjs.com/package/@ising-tech/isingq-dsh-plugin) directly.
 
 ## Install
 
-Requires Node.js **18.17+**. This guide covers **0.9.x**; install only versions actually published on npm.
+Requires Node.js **18.17+**.
 
 ```bash
 npm install @ising-tech/isingq-core
@@ -32,16 +32,18 @@ console.log(objectiveEnergy(qubo, [1, 0])); // -1
 
 | API | Purpose |
 | --- | --- |
-| `modelingGuide(problemSummary)` | Get QUBO modeling steps and constraint handling guidance |
+| `modelingGuide(problemSummary)` | Get full technical OR hybrid and QUBO modeling steps and constraint handling guidance |
+| `ordinaryModelingGuide(problemSummary)` | Get ordinary-flow OR hybrid and QUBO examples plus the loaded build's read-only `capabilities` |
+| `SOLVE_CAPABILITIES` | Frozen capability declaration for the loaded build (`or_model`, `hybrid_prepare`, `hybrid_submit`, `confirm_payment`, etc.) |
 | `validateQubo(input)` | Validate and normalize a QUBO, returning the model and summary |
 | `matrixDocument(input)` | Generate CSV matrix content and its digest |
 | `modelDigest(input)` | Generate a full model digest including coefficients, the constant offset, and variable mappings |
 | `objectiveEnergy(qubo, bits)` | Evaluate the QUBO objective for a bitstring, including the constant offset |
 | `decodeBits(qubo, bits)` | Decode a bitstring using the model's variable mapping |
-| `SolverService` | Manage local connections and solve targets, with preparation, submission, and task queries |
+| `SolverService` | Manage local connections and solve targets, exposing the unified `guideSolve(args)` entry (OR hybrid and QUBO) plus technical preparation, submission, and task queries |
 
-The caller constructs the business model and obtains user confirmation. Cloud submission requires a personal API Key and an explicit payment selection; local solving does not require a cloud API Key.
+The caller constructs the business model and obtains user confirmation. Local modeling, validation, and browsing the public cloud QUBO catalog need no cloud API Key; hybrid preparation quotes, free cloud precheck/import, and cloud submission require an environment-scoped personal API Key. Paid cloud tasks require an explicit selection among available payment methods from the live quote, while free cloud models and local solving require no cloud payment (and local solving needs no cloud API Key). Capability flags set to `true` indicate build support only, not runtime availability.
 
 ## Documentation
 
-[API and data contracts](API.md) · [Full model digest specification](MODEL-DIGEST.md) · [Solver target integration](https://github.com/ising-tech/isingq-toolkit/blob/main/docs/solver-targets.md) · [Guided solve flow](https://github.com/ising-tech/isingq-toolkit/blob/main/docs/guided-solve.md) · [Apache-2.0](LICENSE)
+[API and data contracts](https://github.com/ising-tech/isingq-toolkit/blob/main/packages/core/API.md) · [Full model digest specification](https://github.com/ising-tech/isingq-toolkit/blob/main/packages/core/MODEL-DIGEST.md) · [Solver target integration](https://github.com/ising-tech/isingq-toolkit/blob/main/docs/solver-targets.md) · [Guided solve flow](https://github.com/ising-tech/isingq-toolkit/blob/main/docs/guided-solve.md) · [Apache-2.0](https://github.com/ising-tech/isingq-toolkit/blob/main/LICENSE)

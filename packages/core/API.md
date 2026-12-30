@@ -1,6 +1,6 @@
 # IsingQ Core API 与数据约定
 
-IsingQ 本地 Agent 集成的共享运行时，包含公开知识、QUBO 建模与校验、云端及内网本地求解器接入、API Key 安全输入和本地求解记录。求解授权由 Agent 与 Host 负责；运行时不额外弹出操作系统求解确认框，也不验证不可伪造的人工授权记录与模型、参数的强绑定。本地目标与云端目标的技术入口见[求解目标接口](https://github.com/ising-tech/isingq-toolkit/blob/main/docs/solver-targets.md)。
+IsingQ 本地 Agent 集成的共享运行时，包含公开知识、原始运筹模型（OR 混合求解）与 QUBO 建模校验、云端及内网本地求解器接入、API Key 安全输入和本地求解记录。求解授权由 Agent 与 Host 负责；运行时不额外弹出操作系统求解确认框，也不验证不可伪造的人工授权记录与模型、参数的强绑定。本地目标与云端目标的技术入口见[求解目标接口](https://github.com/ising-tech/isingq-toolkit/blob/main/docs/solver-targets.md)。
 
 本项目提供辅助建模与声明范围内的确定性校验，不自动证明自然语言业务完整性或 QUBO 等价。云端求解器算法、解质量、耗时与返回方案属于外部服务；本项目维护工具接入、如实呈现返回与已有复算，不承诺全局最优或普遍性能优势。Host 后加的业务解释仍须单独核验。
 
@@ -8,9 +8,19 @@ IsingQ 本地 Agent 集成的共享运行时，包含公开知识、QUBO 建模�
 
 运行需要 Node.js 18.17 或更高版本。IsingQ HTTPS 链路使用固定运行依赖 `undici@6.29.1`，不使用 Node.js 内置 `fetch`。
 
+## 原始运筹模型（OR）与统一引导入口
+
+Core 根入口导出 `GUIDED_SOLVE_CONTRACT_VERSION='isingq-guided-solve-v1'`、`GUIDED_MODEL_ARTIFACT_CONTRACT_VERSION='isingq-guided-model-artifacts-v1'`、`GUIDED_RESULT_REVIEW_CONTRACT_VERSION='isingq-guided-result-review-v1'`、`SOLVE_CAPABILITIES`、`ordinaryModelingGuide(problemSummary)` 与 `SolverService.prototype.guideSolve(args)`，供标准 MCP、WorkBuddy 生产入口、DSH 原生插件与专家 CLI 共用。
+
+- `guideSolve(args)` 统一承载原始运筹模型（`or_model`、`or_model_file`，以及开启混合服务时新 `prepare` 专用的原生文件 `hybrid_file`，例如 `.lp`、`.mps`，具体以实时 `supportedFormats` 为准）与 QUBO 矩阵（`qubo`、`qubo_file`）的 `model`、`prepare`、`confirm_payment`、`confirm`、`status`、`review`、`history` 等业务动作。
+- `model` 仅在本机校验并导出模型产物（OR 为 `model.md` 与 `or-model.json`，QUBO 为 `model.md`、`qubo.json` 与 `matrix.csv`），不联网、不读取凭据。原生 `hybrid_file` 默认 `prepare` 阶段仅读能力与报价、不生成 OR 导出产物，导入成功后才导出 `model.md` 与 `or-model.json`。
+- 普通混合求解 `prepare`（省略 `precheck_consent`）使用对应环境个人 API Key 仅读取实时能力与报价（不上传模型或原文件）；用户明确选择本次可用付款方式并调用单次 `confirm_payment` 时，在建单前自动免费执行云端校验或原文件导入（原生文件留存当前账户；失败或超服务实时编码上限直接停止、零扣费）。混合任务不含 legacy QUBO 的 `matrix_sha256`、`execution_mode` 或 `recovery`/`observation` 包装：内部持久化记录保存 `billing`（初始可未设置）、`deliverable` 与 `conclusion`；`poll`/`get` 公开投影视图（`publicHybrid()`）复核候选解并暴露顶层 `billing`（`paid`/`free`/`pending`/`unpaid`/`null`）、`has_deliverable` 与 `conclusion`；`guideSolve()` 公开响应将其映射在 `task.billing_status`、`task.has_deliverable` 与 `task.conclusion`。详细动作状态机与协议边界见[统一求解流程](https://github.com/ising-tech/isingq-toolkit/blob/main/docs/guided-solve.md)与[混合求解流程](https://github.com/ising-tech/isingq-toolkit/blob/main/docs/hybrid-solver-flow.md)。
+
 ## 共享 QUBO API
 
-根入口和 `@ising-tech/isingq-core/qubo` 导出同一组函数，供 MCP、DSH 和专家 CLI 共用；不应在消费方复制 QUBO 校验规则。
+调用 `ordinaryModelingGuide()` 可取得 `qubo_input`、`qubo_example`、`or_model_example` 及当前构建的只读 `capabilities`。Core 根入口也直接导出冻结的 `SOLVE_CAPABILITIES`。OR 文件输入应同时核对 `or_model` 契约、`or_model_file` 标志及工具的实际字段。混合准备和提交能力单独声明，不能从 OR 模型可导出推断。
+
+根入口与 `@ising-tech/isingq-core/qubo` 共享以下 QUBO 公开函数（二者导出集合不完全相同：底层传输 `IsingQTransport` 位于 `@ising-tech/isingq-core/isingq`，完整配置辅助位于 `@ising-tech/isingq-core/setup`，根入口重新导出文档化的主要公开门面）；不应在消费方复制 QUBO 校验规则。
 
 ```js
 const {
@@ -45,9 +55,11 @@ const { model_sha256, model_digest_version } = modelDigest(model);
 
 文件只读取一次，摘要与严格 UTF-8 JSON 解析使用同一份字节，再走既有 `validateQubo`、产物导出与内容确认绑定；`model_markdown` 仍用于展示业务变量与公式。后续选择、付款、确认、状态与核验使用原请求保存的 QUBO，源文件改动或删除不会替换已准备的模型或触发新提交。`review_file` 仍是原业务模型核验来源，不能代替 QUBO 输入；提供时继续校验其原 QUBO 摘要，并自动携带到结果核验调用。
 
-交互环境默认从用户私有配置文件读取 API Key。Headless 管理员可以在 Agent 进程启动前注入 `ISINGQ_API_KEY`；Agent 不得接收、设置或显示该变量。Toolkit 默认云端 Adapter 固定访问 `https://api.isingq.com`；显式构造 `IsingQTransport` 的嵌入式调用方自行提供 endpoint 和 API Key provider。
+交互环境默认从用户私有配置文件读取生产 API Key。Headless 管理员可以在 Agent 进程启动前注入 `ISINGQ_API_KEY`；Agent 不得接收、设置或显示该变量。默认云端生产链路固定访问 `https://api.isingq.com`（显式 SIT 混合或云目标固定访问 `https://api-sit.isingq.com` 且仅使用独立 `ISINGQ_SIT_API_KEY`，不回退生产凭据）；显式构造 `IsingQTransport`（从 `@ising-tech/isingq-core/isingq` 导入）的嵌入式调用方自行提供 endpoint 和 API Key provider。
 
-## 云提交与付款契约
+## 云提交与付款契约（Legacy QUBO 与显式目标区分）
+
+> 本节 `SolverService.start()` / `IsingQTransport` 契约适用于 **legacy QUBO 云提交**；新云端 QUBO 目标通过 `TargetEngine` / `/files/upload-bytes` 上传 CSV 或 NPZ（付费目标需显式 `use_credit`，免费云端机型固定 `use_credit=false`），混合 OR 任务见上节与 `docs/hybrid-solver-flow.md`。
 
 根入口提供 `EFFECT_EVIDENCE_CONTRACT_VERSION='isingq-effect-evidence-v1'`。受信 Transport 的 `execution_mode` 声明 `simulation/live/unknown`；官方 Transport 明确为 live，未声明的自定义 Adapter 与历史无标识记录为 unknown，不从 task ID、前缀、路径或任意文本推断。新记录在提交前保存执行模式与 `billing`，start/poll/get、幂等命中及失败结果均保留；`provenance.source` 对应 simulation/isingq_api/unknown。simulation 的 `billing.status=not_applicable`；其余为 unverified。付款参数、计算次数与 succeeded 不证明扣费，当前无平台账单证据或账单查询能力。
 
@@ -109,7 +121,9 @@ validation.business_correctness 始终 unverified；ledger_authenticity 始终 n
 本地报告不调用云求解、安装程序或凭据。
 
 
-## 恢复合同（isingq-recovery-v1）
+## 恢复合同（isingq-recovery-v1，适用于 Legacy QUBO `start/poll/get`）
+
+以下 `recovery` 与 `observation` 结构由 legacy QUBO 的 `SolverService.start/poll/get` 返回；新显式目标（`startTarget`）与混合任务（`guideSolve` 混合路径）各自使用独立任务记录结构（见 [docs/solver-targets.md](https://github.com/ising-tech/isingq-toolkit/blob/main/docs/solver-targets.md) 与 [docs/hybrid-solver-flow.md](https://github.com/ising-tech/isingq-toolkit/blob/main/docs/hybrid-solver-flow.md)）。
 
 `SolverService.start/poll/get` 的公开记录带 `recovery` 与 `observation`。`same_key_retry_allowed` 与实际重试门禁同源，仅未创建且无任务证据的失败（含已知旧版上传失败）允许原模型/参数/键重试。unknown 保持阻止；rejected 原键占用，需修正原因并获得新任务确认。归档只是保留本地历史，不是远端取消或解除门禁。
 
@@ -123,7 +137,7 @@ validation.business_correctness 始终 unverified；ledger_authenticity 始终 n
 
 共享QUBO_INPUT_SCHEMA用于guide.input_schema及工具参数：仅num_bits必填；linear/quadratic/variables省略为[]，offset省略或null为0。guide旧schema字段保留为示例，schema_role明确不是校验schema；normalized_output_fields表示完整规范化输出字段。数组null仍非法，默认值不改变既有校验。
 
-规范化QUBO生成CSV上传，create_task只通过inputJFile引用矩阵并发送求解参数，不传原始QUBO JSON。省略与显式默认具有相同规范化模型、矩阵及请求摘要；上传生成的文件URL可不同，不代表语义变化。rejected动作改为diagnose_rejection：根因unverified，等价规范化不是修复，先诊断/人工核查。用户主动新任务的既有确认流程不变，不以此自动新建或重试。
+规范化 QUBO 在 Legacy QUBO（`start`）路径下生成 CSV 上传，`create_task` 只通过 `inputJFile` 引用矩阵并发送求解参数，不传原始 QUBO JSON；显式云目标（`startTarget` / `guideSolve` 云端 QUBO）在矩阵 CSV 字节数未超过 `maxCsvBytes` 时上传 CSV，超过 `maxCsvBytes` 时自动切换为 NPZ 格式上传，同样不传原始 QUBO JSON。省略与显式默认具有相同规范化模型、矩阵及请求摘要；上传生成的文件URL可不同，不代表语义变化。rejected动作改为diagnose_rejection：根因unverified，等价规范化不是修复，先诊断/人工核查。用户主动新任务的既有确认流程不变，不以此自动新建或重试。
 
 
 ## 可选的版本提醒

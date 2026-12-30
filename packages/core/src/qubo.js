@@ -13,18 +13,66 @@ const MAX_VARIABLE_MEANING_LENGTH = 4096;
 // declaration that callers must explicitly supply every defaulted field.
 const QUBO_INPUT_SCHEMA = {
   type: 'object',
-  description: '稀疏QUBO输入；仅num_bits必填。省略默认项是合法输入，规范化补默认值不构成模型修复。',
+  description: '稀疏QUBO输入；仅num_bits必填，索引均0基（0至num_bits-1）。省略默认项是合法输入，规范化补默认值不构成模型修复。',
   properties: {
     num_bits: { type: 'integer', minimum: 1, maximum: MAX_BITS },
-    linear: { type: 'array', items: { type: 'object' }, default: [] },
-    quadratic: { type: 'array', items: { type: 'object' }, default: [] },
+    linear: {
+      type: 'array',
+      items: {
+        type: 'object',
+        properties: {
+          index: { type: 'integer', minimum: 0 },
+          coefficient: { type: 'number' },
+        },
+        required: ['index', 'coefficient'],
+      },
+      default: [],
+    },
+    quadratic: {
+      type: 'array',
+      items: {
+        type: 'object',
+        properties: {
+          i: { type: 'integer', minimum: 0 },
+          j: { type: 'integer', minimum: 0 },
+          coefficient: { type: 'number' },
+        },
+        required: ['i', 'j', 'coefficient'],
+      },
+      default: [],
+    },
     offset: { type: ['number', 'null'], default: 0, description: '省略或null规范化为0；数值必须有限。' },
-    variables: { type: 'array', items: { type: 'object', properties: {
-      meaning: { type: ['string', 'null'], maxLength: MAX_VARIABLE_MEANING_LENGTH, description: '可省略；说明文字最多4096字符，不接受隐式字符串转换。' },
-    } }, default: [] },
+    variables: {
+      type: 'array',
+      items: {
+        type: 'object',
+        properties: {
+          index: { type: 'integer', minimum: 0 },
+          name: { type: 'string', minLength: 1, maxLength: 200 },
+          meaning: { type: ['string', 'null'], maxLength: MAX_VARIABLE_MEANING_LENGTH, description: '可省略；说明文字最多4096字符，不接受隐式字符串转换。' },
+        },
+        required: ['index', 'name'],
+      },
+      default: [],
+    },
   },
   required: ['num_bits'], additionalProperties: false,
 };
+const QUBO_EXAMPLE = Object.freeze({
+  num_bits: 2,
+  linear: Object.freeze([
+    Object.freeze({ index: 0, coefficient: -1 }),
+    Object.freeze({ index: 1, coefficient: -2 }),
+  ]),
+  quadratic: Object.freeze([
+    Object.freeze({ i: 0, j: 1, coefficient: 4 }),
+  ]),
+  offset: 0,
+  variables: Object.freeze([
+    Object.freeze({ index: 0, name: 'x_0' }),
+    Object.freeze({ index: 1, name: 'x_1' }),
+  ]),
+});
 const QUBO_TRANSPORT_BOUNDARY = {
   input_representation: 'normalized_qubo', upload_representation: 'matrix_csv',
   create_task_model_field: 'inputJFile', original_qubo_json_sent: false,
@@ -303,6 +351,7 @@ module.exports = {
   storedObjectiveEnergy,
   storedQuboModelDigest,
   QUBO_INPUT_SCHEMA,
+  QUBO_EXAMPLE,
   QUBO_TRANSPORT_BOUNDARY,
   QUBO_CONTRACT_VERSION,
   MODEL_DIGEST_VERSION,

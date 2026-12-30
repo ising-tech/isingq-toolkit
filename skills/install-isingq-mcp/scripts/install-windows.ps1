@@ -1,4 +1,4 @@
-$ErrorActionPreference = 'Stop'
+﻿$ErrorActionPreference = 'Stop'
 Set-StrictMode -Version 2
 
 $RepoRoot = (Resolve-Path (Join-Path $PSScriptRoot '..\..\..')).Path
@@ -22,7 +22,7 @@ try {
         $env:ISINGQ_MCP_NPM_PREFIX = $InstallPrefix
         & (Join-Path $RepoRoot 'install\install.ps1')
     } catch {
-        @{ distribution_mode = 'source'; runtime_available = $false; api_key_configured = $false; host_registered = $false; tools_loaded = $false; loaded_version = $null; blocked_by = 'local_source_install_failed'; next_action = '确认本机存在 Node.js 18+、npm，并批准写入用户安装目录' } | ConvertTo-Json -Compress
+        @{ distribution_mode = 'source'; runtime_available = $false; api_key_configured = $false; host_registered = $false; tools_loaded = $false; loaded_version = $null; blocked_by = 'local_source_install_failed'; next_action = '确认本机存在 Node.js 18.17+、npm，并批准写入用户安装目录' } | ConvertTo-Json -Compress
         throw
     }
 } finally {

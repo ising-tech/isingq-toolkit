@@ -74,6 +74,22 @@ test('machine knowledge describes public characteristics without inventing model
   assert.doesNotMatch(knowledge.answer, /computer_type_id\s*[=:]　?\d+/);
 });
 
+test('public knowledge covers production hybrid OR solving, billing rules and local boundary without static prices', () => {
+  const cloud = getKnowledge('ising_cloud');
+  const tech = getKnowledge('technology');
+  const faq = getKnowledge('faq');
+  const glossary = getKnowledge('glossary');
+  assert.match(cloud.answer, /混合求解器/);
+  assert.match(cloud.answer, /单步确认/);
+  assert.match(cloud.answer, /实时返回/);
+  assert.doesNotMatch(cloud.answer, /98\.?00?\s*元/);
+  assert.match(tech.answer, /OR JSON/);
+  assert.match(tech.answer, /\.lp\/\.mps/);
+  assert.match(faq.answer, /本地求解设备.*仅支持 QUBO/);
+  assert.match(faq.answer, /provenOptimal/);
+  assert.match(glossary.answer, /混合求解器/);
+});
+
 test('public knowledge contains no internal paths, credentials or unsupported guarantees', () => {
   const serialized = JSON.stringify({ factsDocument, sourcesDocument });
   const publishedValues = factsDocument.facts.map((fact) => String(fact.value)).join('\n');

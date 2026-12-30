@@ -9,7 +9,7 @@ const { spawnSync } = require('node:child_process');
 const { loadNativeDsh } = require('../test-support/native-dsh');
 const root = path.resolve(__dirname, '..');
 const NORMAL = ['isingq_api_key_setup', 'isingq_knowledge_get', 'isingq_modeling_guide_get', 'isingq_solve'];
-const NATIVE = ['isingq_api_key_setup', 'isingq_delivery_validate', 'isingq_knowledge_get', 'isingq_modeling_guide_get', 'isingq_qubo_validate', 'isingq_report_verify', 'isingq_resource_list', 'isingq_resource_read', 'isingq_solve_poll', 'isingq_solve_result_get', 'isingq_solve_start', 'isingq_update_check', 'isingq_solver_targets_list', 'isingq_target_solve_prepare', 'isingq_target_solve_start', 'isingq_solver_profiles_list', 'isingq_solver_profiles_save', 'isingq_solver_profiles_delete', 'isingq_solver_config_open', 'isingq_solve_records_list', 'isingq_target_delivery_validate'].sort();
+const NATIVE = ['isingq_api_key_setup', 'isingq_delivery_validate', 'isingq_knowledge_get', 'isingq_modeling_guide_get', 'isingq_qubo_validate', 'isingq_report_verify', 'isingq_resource_list', 'isingq_resource_read', 'isingq_solve', 'isingq_solve_poll', 'isingq_solve_result_get', 'isingq_solve_start', 'isingq_update_check', 'isingq_solver_targets_list', 'isingq_target_solve_prepare', 'isingq_target_solve_start', 'isingq_solver_profiles_list', 'isingq_solver_profiles_save', 'isingq_solver_profiles_delete', 'isingq_solver_config_open', 'isingq_solve_records_list', 'isingq_target_delivery_validate'].sort();
 function temporary(t) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'tool-consumers-'));
   t.after(() => fs.rmSync(dir, { recursive: true, force: true })); return dir;
@@ -39,6 +39,8 @@ test('release smoke rejects wrong names even when tool count matches the selecte
 test('actual native adapter reaches inspector ready and verified only for exact current names', async t => {
   const dir = temporary(t);
   const overrides = {
+    DSH_HOME: dir,
+    ISINGQ_API_KEY: '',
     XDG_CONFIG_HOME: path.join(dir, 'config'),
     XDG_DATA_HOME: path.join(dir, 'data'),
     LOCALAPPDATA: path.join(dir, 'appdata'),
@@ -62,13 +64,32 @@ test('actual native adapter reaches inspector ready and verified only for exact 
       on: (name,fn) => events.set(name,fn), effect: () => {},
     });
     events.get('ready')();
-    for (let i=0;i<10 && !fs.existsSync(path.join(out,`snapshot-verified-${mutation}.json`));i++) await new Promise(setImmediate);
+    if (mutation === 'exact') {
+      const until = Date.now() + 5000;
+      while (!fs.existsSync(path.join(out,'snapshot-verified-exact.json')) && Date.now() < until) {
+        await new Promise(resolve => setTimeout(resolve, 10));
+      }
+    }
     events.get('dispose')();
     for (const listener of process.listeners('exit')) if (!before.includes(listener)) process.removeListener('exit',listener);
     const ready = path.join(out,`snapshot-ready-${mutation}.json`), verified = path.join(out,`snapshot-verified-${mutation}.json`);
     assert.equal(fs.existsSync(ready), mutation === 'exact', mutation);
     assert.equal(fs.existsSync(verified), mutation === 'exact', mutation);
-    if (mutation === 'exact') { const value=JSON.parse(fs.readFileSync(verified)); assert.equal(value.passed,true); assert.deepEqual(value.expected_tools,NATIVE); }
+    if (mutation === 'exact') {
+      const value=JSON.parse(fs.readFileSync(verified));
+      assert.equal(value.passed, true, JSON.stringify(value.errors));
+      assert.deepEqual(value.expected_tools,NATIVE);
+      assert.equal(value.execution.hybrid_resume.status, 'ready');
+      assert.equal(value.execution.hybrid_resume_cancel.status, 'cancelled');
+      for (const flow of ['hybrid_file', 'hybrid_import']) {
+        assert.equal(value.execution[flow + '_ready'].status, 'ready');
+        assert.equal(value.execution[flow + '_cancel'].status, 'cancelled');
+      }
+      assert.equal(value.execution.no_submission.hybrid_environment, 'prod');
+      assert.equal(value.execution.no_submission.hybrid_prechecks, 2);
+      assert.equal(value.execution.local_device.status, 'ready');
+      assert.equal(value.execution.no_submission.solve_records, 0);
+    }
     else assert.equal(JSON.parse(fs.readFileSync(path.join(out,`snapshot-first-tools-${mutation}.json`))).tools_match,false);
     const snapshot=JSON.parse(fs.readFileSync(path.join(out,`snapshot-first-tools-${mutation}.json`)));
     t.diagnostic(JSON.stringify({case:mutation,registered_count:registered.size,observed_count:snapshot.isingq_tools.length,expected_count:snapshot.expected_tools.length,tools_match:snapshot.tools_match,ready:fs.existsSync(ready),verified:fs.existsSync(verified)}));

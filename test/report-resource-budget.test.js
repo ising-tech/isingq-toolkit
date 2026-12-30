@@ -63,7 +63,16 @@ test('4095-variable inline report and 1000 small tied candidates stay supported'
 test('accepted ordinary report keeps the complete frozen pre-budget bytes and input/artifact digests', () => {
   const crypto = require('node:crypto');
   const report = buildVerifiedReport(document());
+  // Compact selection, ranking and visible_summary_markdown serialize ahead of verbose candidates.
   assert.equal(crypto.createHash('sha256').update(JSON.stringify(report)).digest('hex'),
+    'da57b1834a7382dc501bab92e4f21de2123b71288dad059ad206c178df3c3977');
+  // Every field value, markdown body and digest remains byte-for-byte identical to the frozen 0.9.0 report.
+  const preOrder = Object.fromEntries([
+    'report_contract_version', 'scope', 'evidence_boundary', 'model_id', 'objective_sense',
+    'input_digests', 'baseline', 'candidates', 'ranking', 'selection',
+    'visible_summary', 'visible_summary_markdown', 'report_markdown', 'report_artifact',
+  ].map(key => [key, report[key]]));
+  assert.equal(crypto.createHash('sha256').update(JSON.stringify(preOrder)).digest('hex'),
     '2ec0bd5f453c344d65c95c3d6d3a3c3948faa67c6642795dbb034ba92bb7f36d');
 });
 test('worst-case escaping and all-best summaries remain within the complete response byte budget', () => {

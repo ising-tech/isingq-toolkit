@@ -9,6 +9,7 @@ const { Blob } = require('node:buffer');
 const MAX_RESPONSE_BYTES = 1024 * 1024;
 const MAX_ERROR_RESPONSE_BYTES = 16 * 1024;
 const MAX_PROVIDER_MESSAGE_CHARS = 512;
+const MAX_UPLOAD_DIR_LENGTH = 512;
 const CLOUD_SUBMISSION_CONTRACT_VERSION = 'isingq-cloud-submission-v1';
 
 class IsingQError extends Error {
@@ -27,9 +28,10 @@ function endpoint(baseUrl, suffix) {
   return `${baseUrl.replace(/\/$/, '')}${suffix}`;
 }
 
-async function boundedJson(response, phase) {
+async function boundedJson(response, phase, maxBytes = MAX_RESPONSE_BYTES) {
+  const label = maxBytes === MAX_RESPONSE_BYTES ? '1 MiB' : maxBytes + ' 字节';
   const declared = Number(response.headers.get('content-length') || '0');
-  if (Number.isFinite(declared) && declared > MAX_RESPONSE_BYTES) {
+  if (Number.isFinite(declared) && declared > maxBytes) {
     try { await response.body?.cancel(); } catch (_) { /* Keep the size error. */ }
     throw new IsingQError(`IsingQ 响应过大（phase=${phase}, bytes=${declared}）`, { phase });
   }
@@ -43,9 +45,9 @@ async function boundedJson(response, phase) {
         const { value, done } = await reader.read();
         if (done) break;
         size += value.byteLength;
-        if (size > MAX_RESPONSE_BYTES) {
+        if (size > maxBytes) {
           try { await reader.cancel(); } catch (_) { /* Keep the size error. */ }
-          throw new IsingQError(`IsingQ 响应超过 1 MiB（phase=${phase}, bytes=${size}, max_bytes=${MAX_RESPONSE_BYTES}）`, { phase });
+          throw new IsingQError(`IsingQ 响应超过 ${label}（phase=${phase}, bytes=${size}, max_bytes=${maxBytes}）`, { phase });
         }
         chunks.push(Buffer.from(value));
       }
@@ -57,8 +59,8 @@ async function boundedJson(response, phase) {
     // Preserve injected text-only transports; real fetch uses the stream above.
     text = await response.text();
   }
-  if (Buffer.byteLength(text) > MAX_RESPONSE_BYTES) {
-    throw new IsingQError(`IsingQ 响应超过 1 MiB（phase=${phase}）`, { phase });
+  if (Buffer.byteLength(text) > maxBytes) {
+    throw new IsingQError(`IsingQ 响应超过 ${label}（phase=${phase}）`, { phase });
   }
   try {
     // A provider's -0 is numerically zero and must survive a JSON round trip.
@@ -162,6 +164,19 @@ async function checkedFetch(url, options, phase, timeoutSeconds, secrets = [], b
   }
 }
 
+function uploadDir(data) {
+  // Only legacy signing services that omit dir support unprefixed uploads.
+  if (!Object.hasOwn(data, 'dir')) return '';
+  const raw = data.dir;
+  if (typeof raw === 'string' && raw.length <= MAX_UPLOAD_DIR_LENGTH) {
+    const prefix = raw.endsWith('/') ? raw.slice(0, -1) : raw;
+    const safe = prefix.split('/').every(part =>
+      /^[A-Za-z0-9._-]+$/.test(part) && part !== '.' && !part.includes('..'));
+    if (safe) return prefix + '/';
+  }
+  throw new IsingQError('IsingQ OSS 签名响应的上传目录前缀无效。请检查服务端 OSS 签名配置。', { phase: 'upload_signature' });
+}
+
 function uploadSignature(payload) {
   const data = payload?.data;
   const fields = ['host', 'policy', 'signature', 'x_oss_credential', 'x_oss_date', 'security_token'];
@@ -172,7 +187,7 @@ function uploadSignature(payload) {
   if (host.protocol !== 'https:' || host.username || host.password || host.search || host.hash) {
     throw new IsingQError('IsingQ OSS 地址必须是不含凭据的 HTTPS URL', { phase: 'upload_signature' });
   }
-  return { ...data, host: host.toString() };
+  return { ...data, host: host.toString(), dir: uploadDir(data) };
 }
 
 function taskId(payload) {
@@ -259,9 +274,12 @@ class IsingQTransport {
         this.timeoutSeconds,
       );
       const signature = uploadSignature(signaturePayload);
-      const secrets = [credentials.Authorization, signature.policy, signature.signature, signature.x_oss_credential, signature.security_token];
+      const dirSecrets = signature.dir
+        ? (signature.dir.slice(0, -1).includes('/') ? [signature.dir, signature.dir.slice(0, -1)] : [signature.dir])
+        : [];
+      const secrets = [credentials.Authorization, signature.policy, signature.signature, signature.x_oss_credential, signature.security_token, ...dirSecrets];
       phase = 'upload';
-      const objectKey = `${crypto.randomUUID().slice(0, 8)}/isingq-mcp-qubo.csv`;
+      const objectKey = `${signature.dir}${crypto.randomUUID().slice(0, 8)}/isingq-mcp-qubo.csv`;
       const form = new FormData();
       form.append('success_action_status', '200');
       form.append('policy', signature.policy);

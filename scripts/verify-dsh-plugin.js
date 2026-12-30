@@ -4,14 +4,14 @@ const { runWithCleanupSync, runWithCleanup } = require('../packages/core/src/run
 
 // Full-package acceptance for the native DSH adapter, on an isolated DSH_HOME.
 // Installs the packed plugin tarball (not a copied index.mjs), loads it in the
-// real host process, executes the three local tools, and records the resolved
+// real host process, exercises pre-submit flows, and records the resolved
 // core path/version/digest plus a separate shutdown snapshot.
 //
 // Usage:
-//   node scripts/verify-dsh-plugin.js --host desktop --host-version 0.2.2-rc.1 \
+//   node scripts/verify-dsh-plugin.js --host desktop --host-version 0.2.2-rc.5 \
 //     --dsh "/Applications/DeepSeek Harness.app/Contents/Resources/runtime/cli/bin/dsh" \
-//     --plugin /tmp/isingq-candidate/ising-tech-isingq-dsh-plugin-0.8.2.tgz \
-//     --core /tmp/isingq-candidate/ising-tech-isingq-core-0.8.2.tgz \
+//     --plugin /tmp/isingq-candidate/ising-tech-isingq-dsh-plugin-1.0.0.tgz \
+//     --core /tmp/isingq-candidate/ising-tech-isingq-core-1.0.0.tgz \
 //     --out /tmp/isingq-verify-desktop
 //
 // Exits 0 only when the plugin verified, the host stayed alive through the
@@ -124,6 +124,8 @@ function evaluate(summary, expected) {
     ready_tools: matchesTools(ready?.isingq_tools),
     verified_snapshot: Boolean(verified),
     plugin_passed: verified?.passed === true,
+    pre_submit_only: verified?.execution?.no_submission?.passed === true
+      && verified.execution.no_submission.solve_records === 0,
     tools_match: verified?.tools_match === true && matchesTools(verified?.isingq_tools),
     core_version: verified?.artifacts?.core_version === expected.coreVersion,
     core_sha256: verified?.artifacts?.core_sha256 === expected.coreSha256,
@@ -188,13 +190,28 @@ async function main() {
     DSH_HOME: home,
     XDG_DATA_HOME: path.join(home, 'data'),
     XDG_CONFIG_HOME: path.join(home, 'config'),
+    LOCALAPPDATA: path.join(home, 'appdata'),
+    ISINGQ_UPDATE_CHECK: 'off',
     VERIFY_OUT: evidence,
     VERIFY_HOST: host,
     VERIFY_HOST_VERSION: hostVersion,
     VERIFY_BOOT_ID: new Date().toISOString().replace(/[:.]/g, '-'),
     VERIFY_PLUGIN_DIR: path.join(profile, 'node_modules/@ising-tech/isingq-dsh-plugin'),
   };
+  delete env.ISINGQ_API_KEY;
+  delete env.ISINGQ_SIT_API_KEY;
+  delete env.ISINGQ_HYBRID_ENV;
+  delete env.VERIFY_HYBRID_MOCK;
+  if (flags.has('hybrid-mock')) {
+    env.VERIFY_HYBRID_MOCK = '1';
+    env.ISINGQ_HYBRID_ENV = 'sit';
+    env.ISINGQ_SIT_API_KEY = 'offline-dsh-fixture';
+  }
   const [command, ...prefix] = commandFor(dsh);
+  const version = run(command, [...prefix, '--version'], env, { timeout: 15000 });
+  if (version.status !== 0 || version.stdout.trim() !== hostVersion) {
+    throw new Error(`DSH version mismatch (expected=${hostVersion}, actual=${sanitize(version.stdout || 'unavailable').trim()}, exit=${version.status}); check --dsh and --host-version`);
+  }
   const derived = coreExpectation(core);
   const expected = verificationExpectations(values, derived);
   const summary = {

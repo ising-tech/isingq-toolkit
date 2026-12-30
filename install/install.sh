@@ -14,7 +14,7 @@ node_version=$(node -p 'process.versions.node')
 node -e 'const [major, minor] = process.versions.node.split(".").map(Number); process.exit(major > 18 || (major === 18 && minor >= 17) ? 0 : 1)' || fail "Node.js 版本过低（version=$node_version, required=>=18.17）；请升级 Node.js"
 
 printf '正在从本地源码安装 isingq-mcp（source=%s）...\n' "$REPO_ROOT"
-npm install --global --prefix "$INSTALL_PREFIX" "$REPO_ROOT"
+npm install --global --install-links --prefix "$INSTALL_PREFIX" "$REPO_ROOT"
 [ -x "$MCP_BIN" ] || fail "npm 安装完成但未找到命令（path=$MCP_BIN）"
 
 printf 'isingq-mcp 已安装：%s\n' "$MCP_BIN"

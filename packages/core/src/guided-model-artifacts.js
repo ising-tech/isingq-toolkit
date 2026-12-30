@@ -5,10 +5,15 @@ const path = require('node:path');
 const { WorkspaceArtifacts, WorkspaceError } = require('./workspace');
 const { assertFileBytes } = require('./file-limits');
 const { matrixDocument } = require('./qubo');
+const { validateOrModel, renderOrModel } = require('./or-model');
 const GUIDED_MODEL_ARTIFACT_CONTRACT_VERSION = 'isingq-guided-model-artifacts-v1';
 const EXPORT_FAILED = 'model_artifacts_export_failed';
 const digest = value => crypto.createHash('sha256').update(value).digest('hex');
-const sourceDigest = plan => digest(JSON.stringify({ qubo: plan.qubo, model_markdown: plan.model_markdown ?? null }));
+const isOrPlan = plan => plan.model_kind === 'or_model';
+const expectedFileNames = plan => isOrPlan(plan) ? ['model.md', 'or-model.json'] : ['model.md', 'qubo.json', 'matrix.csv'];
+const sourceDigest = plan => isOrPlan(plan)
+  ? digest(JSON.stringify({ model_kind: 'or_model', or_model: plan.or_model, model_markdown: plan.model_markdown ?? null }))
+  : digest(JSON.stringify({ qubo: plan.qubo, model_markdown: plan.model_markdown ?? null }));
 function artifactError(code, message) { return Object.assign(new Error(message), { code, guided: true }); }
 function cell(value) { return String(value).replace(/\|/g, '\\|').replace(/\r?\n/g, '<br>'); }
 // Numeric strings come only from the validated QUBO, never from Agent prose.
@@ -66,11 +71,22 @@ function renderModel(qubo, prose) {
 class GuidedModelArtifacts {
   constructor({ root, environment, limits }) { this.workspace = new WorkspaceArtifacts({ root, round: 1, environment }); this.limits = limits; }
   sources(plan) {
+    const base = 'output/' + plan.request_id + '/';
+    if (isOrPlan(plan)) {
+      let validated;
+      try { validated = validateOrModel(plan.or_model, { imported:Boolean(plan.hybrid?.preflight?.modelId) }); }
+      catch (error) { throw artifactError(EXPORT_FAILED, '无法生成“OR模型文件”。' + error.message); }
+      const markdown = renderOrModel(validated.or_model, validated.summary, plan.model_markdown);
+      const files = [
+        { label: '模型说明与公式', relative_path: base + 'model.md', content: Buffer.from(markdown) },
+        { label: 'OR模型文件', relative_path: base + 'or-model.json', content: Buffer.from(JSON.stringify(validated.or_model)) },
+      ];
+      return { markdown, files, or_model: validated.or_model };
+    }
     let matrix;
     try { matrix = matrixDocument(plan.qubo, this.limits()); }
     catch (error) { throw artifactError(EXPORT_FAILED, '无法生成“矩阵CSV文件”。' + error.message); }
     const markdown = renderModel(matrix.qubo, plan.model_markdown);
-    const base = 'output/' + plan.request_id + '/';
     const files = [
       { label: '模型说明与公式', relative_path: base + 'model.md', content: Buffer.from(markdown) },
       { label: 'QUBO模型文件', relative_path: base + 'qubo.json', content: Buffer.from(JSON.stringify(matrix.qubo)) },
@@ -89,15 +105,33 @@ class GuidedModelArtifacts {
     return { version: GUIDED_MODEL_ARTIFACT_CONTRACT_VERSION, math_format:'latex', status: 'writing', source_digest: sourceDigest(plan), markdown: sources.markdown,
       files: sources.files.map(file => ({ label: file.label, relative_path: file.relative_path, sha256: digest(file.content), size_bytes: file.content.length })) };
   }
+  cleanupWritten(written) {
+    for (const item of written || []) {
+      try {
+        const stat = fs.lstatSync(item.path);
+        if (stat.isFile() && !stat.isSymbolicLink() && stat.size === item.size_bytes
+          && digest(fs.readFileSync(item.path)) === item.sha256) {
+          fs.unlinkSync(item.path);
+        }
+      } catch (_) { /* best-effort rollback of files created by this failed call */ }
+    }
+  }
   export(plan) {
+    const written = [];
     try {
       const sources = this.sources(plan);
       this.checkOutputBytes(sources.files);
       plan.artifacts = this.metadata(plan, sources);
       this.workspace.init();
-      for (const file of sources.files) { plan.artifacts.last_file = file.label; this.workspace.write(file.relative_path, file.content); }
+      for (const file of sources.files) {
+        plan.artifacts.last_file = file.label;
+        const entry = this.workspace.write(file.relative_path, file.content);
+        written.push({ path: entry.path, sha256: digest(file.content), size_bytes: file.content.length });
+      }
       plan.artifacts.status = 'complete';
+      return written;
     } catch (error) {
+      this.cleanupWritten(written);
       const label = plan.artifacts?.last_file || '建模产物目录';
       const failure = error.guided ? error : artifactError(EXPORT_FAILED, '本机“' + label + '”导出未完成。'
         + (error instanceof WorkspaceError ? error.message + '。'
@@ -113,21 +147,23 @@ class GuidedModelArtifacts {
     if (!plan.artifacts) {
       const sources = this.sources(plan);
       this.checkOutputBytes(sources.files);
-      // An older process could write the files before saving their metadata.
-      const quboFile = sources.files[1];
-      try {
-        const content = this.workspace.read(quboFile.relative_path);
-        if (!content.equals(quboFile.content) && content.equals(Buffer.from(JSON.stringify(sources.qubo, null, 2) + '\n'))) {
-          quboFile.content = content;
+      if (!isOrPlan(plan)) {
+        // An older process could write the files before saving their metadata.
+        const quboFile = sources.files[1];
+        try {
+          const content = this.workspace.read(quboFile.relative_path);
+          if (!content.equals(quboFile.content) && content.equals(Buffer.from(JSON.stringify(sources.qubo, null, 2) + '\n'))) {
+            quboFile.content = content;
+          }
+        } catch (_) {
+          // The normal verification below diagnoses missing or unreadable files.
         }
-      } catch (_) {
-        // The normal verification below diagnoses missing or unreadable files.
       }
       plan.artifacts = this.metadata(plan, sources);
     }
     const artifacts = plan.artifacts;
-    const expectedPaths = ['model.md','qubo.json','matrix.csv'].map(name=>'output/' + plan.request_id + '/' + name);
-    if (artifacts.version !== GUIDED_MODEL_ARTIFACT_CONTRACT_VERSION || artifacts.source_digest !== sourceDigest(plan) || artifacts.files.length !== 3 || artifacts.files.some((file,index)=>file.relative_path !== expectedPaths[index])) {
+    const expectedPaths = expectedFileNames(plan).map(name => 'output/' + plan.request_id + '/' + name);
+    if (artifacts.version !== GUIDED_MODEL_ARTIFACT_CONTRACT_VERSION || artifacts.source_digest !== sourceDigest(plan) || artifacts.files.length !== expectedPaths.length || artifacts.files.some((file,index)=>file.relative_path !== expectedPaths[index])) {
       artifacts.status = 'invalid';
       throw artifactError('model_artifacts_changed', '本次模型或建模说明与原导出内容不一致；请核对原产物并重新准备，不会自动改写或提交。');
     }
@@ -159,8 +195,8 @@ class GuidedModelArtifacts {
     }
     const artifacts = plan.artifacts;
     let files = [];
-    const expectedPaths = ['model.md','qubo.json','matrix.csv'].map(name=>'output/' + plan.request_id + '/' + name);
-    if (['complete','invalid'].includes(artifacts?.status) && artifacts.files.length===3 && artifacts.files.every((file,index)=>file.relative_path===expectedPaths[index])) {
+    const expectedPaths = expectedFileNames(plan).map(name => 'output/' + plan.request_id + '/' + name);
+    if (['complete','invalid'].includes(artifacts?.status) && artifacts.files.length === expectedPaths.length && artifacts.files.every((file,index)=>file.relative_path===expectedPaths[index])) {
       let checking;
       try {
         files = artifacts.files.map(file => {
@@ -178,14 +214,14 @@ class GuidedModelArtifacts {
     }
     if (artifacts?.status === 'invalid' && !issue) issue={code:'model_artifacts_changed',message:'本次建模产物尚未恢复一致性核对；请恢复后刷新，并重新确认。'};
     if (plan.solve_id && issue) issue={code:issue.code,message:'当前本机建模产物未通过一致性核对，请单独检查或恢复文件；原调用输入与状态仍按原记录查询，不会自动重新提交。'};
-    const integrity = issue || files.length !== 3 ? 'failed' : full ? 'current_verified' : 'not_checked';
+    const integrity = issue || files.length !== expectedPaths.length ? 'failed' : full ? 'current_verified' : 'not_checked';
     return { status:integrity === 'failed' ? 'unavailable' : full ? 'exported' : 'not_checked', integrity, math_format:artifacts?.math_format || 'legacy_text',
       ...(full && integrity === 'current_verified' ? {markdown} : {}), files,
       files_markdown: files.map(file => '- [' + file.label + '](<' + encodeURI(file.path).replace(/[?#]/g, char=>encodeURIComponent(char)) + '>)').join('\n'),
-      location:'文件位于Toolkit运行主机的本机目录；远程宿主可打开性未验证。',
+      location:'文件已保存在运行 Toolkit 的电脑上。',
       ...(issue ? {issue} : {}),
       note:(integrity === 'failed' ? (plan.solve_id ? '当前文件一致性未通过，未展示其正文；请单独核对本机文件，原调用状态不变。' : '当前文件一致性未通过，未展示其正文；文件入口仅供本机核对，需恢复后刷新并重新确认。') : full ? '本次正文已核对当前文件字节。' : '仅提供文件入口，未重新核对当前文件字节；不代表当前文件与绑定模型一致，提交前仍会核对。') + '业务说明由Agent提供，不证明自然语言约束完整或业务等价。' };
 
   }
 }
-module.exports = { GUIDED_MODEL_ARTIFACT_CONTRACT_VERSION, GuidedModelArtifacts };
+module.exports = { GUIDED_MODEL_ARTIFACT_CONTRACT_VERSION, GuidedModelArtifacts, isOrPlan };

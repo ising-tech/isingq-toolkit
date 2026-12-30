@@ -1,7 +1,7 @@
 {
   "name": "@ising-tech/isingq-core",
-  "version": "0.9.1",
-  "description": "Shared local runtime for IsingQ QUBO modeling, validation and solving adapters",
+  "version": "1.0.0",
+  "description": "Shared local runtime for IsingQ OR hybrid solving, QUBO modeling, validation and solving adapters",
   "keywords": [
     "isingq",
     "ising-machine",

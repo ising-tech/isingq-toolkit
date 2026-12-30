@@ -39,7 +39,7 @@ test('source installer rejects Node before 18.17 and permits the minimum before 
   const quote = value => "'" + value.replaceAll("'", "'\\''") + "'";
   fs.writeFileSync(preload, "Object.defineProperty(process.versions, 'node', { value: process.env.ISINGQ_TEST_NODE_VERSION });\n");
   fs.writeFileSync(nodePath, `#!/bin/sh\nexec ${quote(process.execPath)} --require ${quote(preload)} "$@"\n`, { mode: 0o700 });
-  fs.writeFileSync(npmPath, '#!/bin/sh\nprintf called > "$ISINGQ_TEST_NPM_MARKER"\nexit 35\n', { mode: 0o700 });
+  fs.writeFileSync(npmPath, '#!/bin/sh\nprintf "%s\\n" "$*" > "$ISINGQ_TEST_NPM_MARKER"\nexit 35\n', { mode: 0o700 });
   for (const version of ['17.9.1', '18.16.1', '18.17.0', '20.0.0']) {
     fs.rmSync(marker, { force: true });
     const result = spawnSync('/bin/sh', [path.join(root, 'install/install.sh')], {
@@ -49,9 +49,13 @@ test('source installer rejects Node before 18.17 and permits the minimum before 
     const allowed = version === '18.17.0' || version === '20.0.0';
     assert.equal(fs.existsSync(marker), allowed, `version=${version}; stderr=${result.stderr}`);
     assert.equal(result.status, allowed ? 35 : 1, `version=${version}; stderr=${result.stderr}`);
-    if (!allowed) {
+    if (allowed) {
+      const invoked = fs.readFileSync(marker, 'utf8').trim();
+      assert.match(invoked, /^install --global --install-links --prefix /);
+    } else {
       assert.ok(result.stderr.includes(`version=${version}, required=>=18.17`));
       assert.match(result.stderr, /请升级 Node.js/);
     }
   }
+  assert.match(fs.readFileSync(path.join(root, 'install/install.ps1'), 'utf8'), /npm install --global --install-links --prefix /);
 });

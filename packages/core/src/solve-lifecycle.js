@@ -170,7 +170,7 @@ function updatePolledRun({ store, lock, original, project, sameSource, apply, ch
     }
     const result = apply(latest);
     if (result.save) {
-      if (latest.status === 'succeeded') latest.objective_energy_version = QUBO_OBJECTIVE_ENERGY_VERSION;
+      if (latest.status === 'succeeded' && latest.qubo) latest.objective_energy_version = QUBO_OBJECTIVE_ENERGY_VERSION;
       delete latest.receipt_persistence;
       store.save(latest);
     }

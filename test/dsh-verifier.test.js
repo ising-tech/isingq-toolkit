@@ -13,6 +13,7 @@ function goodSummary() {
       ready: { isingq_tools: [...EXPECTED.toolNames] },
       verified: {
         passed: true,
+        execution: { no_submission: { passed: true, solve_records: 0 } },
         tools_match: true,
         isingq_tools: [...EXPECTED.toolNames],
         artifacts: { core_version: '0.8.2', core_sha256: 'a'.repeat(64) },
@@ -24,6 +25,14 @@ function goodSummary() {
 
 test('accepts a complete verification record', () => {
   assert.equal(evaluate(goodSummary(), EXPECTED).passed, true);
+});
+
+test('fails closed when pre-submit evidence is missing or a run was created', () => {
+  const summary = goodSummary();
+  summary.evidence.verified.execution.no_submission.solve_records = 1;
+  assert.equal(evaluate(summary, EXPECTED).passed, false);
+  delete summary.evidence.verified.execution;
+  assert.equal(evaluate(summary, EXPECTED).passed, false);
 });
 
 test('rejects a non-zero host exit even when the plugin verified', () => {
@@ -71,7 +80,8 @@ test('redacts authorization, bearer, token, api key and secret values', () => {
 });
 
 test('default verifier and packaged inspector share the current fixed native tool contract', () => {
-  assert.equal(EXPECTED.tools, 21);
+  assert.equal(EXPECTED.tools, 22);
+  assert.ok(EXPECTED.toolNames.includes('isingq_solve'));
   assert.deepEqual(EXPECTED.toolNames, require('../scripts/dsh-verify-inspector/expected-tools.cjs'));
   assert.equal(verificationExpectations({'expect-tools':'22'}, {version:'v',sha256:'hash'}).tools, 22);
 });
@@ -86,6 +96,23 @@ test('desktop inspector dispatches a native batch and matches its returned call 
   assert.deepEqual(await executeTool(tools, 'verify', { x: 1 }, 'one', signal), { x: 1 });
   tools.execute = async () => ({ results: [] });
   await assert.rejects(executeTool(tools, 'verify', { x: 1 }, 'one', signal), /did not return a result/);
+});
+test('DSH 0.3 inspector uses root declarations and runs the batch without setExecutor', async () => {
+  const { visibleToolNames, executeTool } = await import('../scripts/dsh-verify-inspector/index.mjs');
+  const signal = AbortSignal.timeout(1000);
+  const tools = {
+    getAll: () => [{ name: 'isingq_solve' }],
+    async execute({ calls }) {
+      assert.equal(calls[0].name, 'isingq_solve');
+      return { results: [{ callId: calls[0].id, result: { value: { status: 'modeled' } } }] };
+    },
+  };
+  assert.deepEqual(visibleToolNames(tools), ['isingq_solve']);
+  assert.deepEqual(await executeTool(tools, 'isingq_solve', { action:'model' }, 'test', signal), { status: 'modeled' });
+  tools.getAll = () => { throw Object.assign(new Error('not loaded'), { code: 'TOOL_REGISTRY_UNAVAILABLE' }); };
+  assert.deepEqual(visibleToolNames(tools), []);
+  tools.getAll = () => { throw new Error('ambiguous registry'); };
+  assert.throws(() => visibleToolNames(tools), /ambiguous registry/);
 });
 test('rejects extra and same-count renamed tools even if a snapshot claims tools_match', () => {
   for (const kind of ['extra','renamed']) {

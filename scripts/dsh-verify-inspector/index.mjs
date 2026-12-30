@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { dirname, join, relative, sep } from 'node:path';
+import { verifyPreSubmit } from './flows.mjs';
 
 export const name = 'dsh-verify-inspector';
 export const inject = ['tools'];
@@ -9,10 +10,21 @@ export const inject = ['tools'];
 const EXPECTED_TOOLS = createRequire(import.meta.url)('./expected-tools.cjs');
 const EXPECTED_RESOURCES = 13;
 
+export function visibleToolNames(tools) {
+  if (typeof tools.getAll !== 'function') return [...tools.view().visible.keys()].sort();
+  try {
+    return tools.getAll().map(tool => tool.name).sort();
+  } catch (error) {
+    // DSH 0.3 mounts and disposes the native registry independently of the tools service.
+    if (error.code === 'TOOL_REGISTRY_UNAVAILABLE') return [];
+    throw error;
+  }
+}
+
 export async function executeTool(tools, name, args, callId, signal) {
   let result;
-  if (typeof tools.setExecutor === 'function') {
-    // Newer desktop runtimes accept the same call batch as the agent loop.
+  if (typeof tools.getAll === 'function' || typeof tools.setExecutor === 'function') {
+    // The 0.3 registry and the 0.2 executor both accept a batch.
     const batch = await tools.execute({
       calls: [{ type: 'tool-call', id: callId, name, arguments: JSON.stringify(args) }], signal,
     });
@@ -93,7 +105,7 @@ export function apply(ctx) {
   let verified = false;
   let callSequence = 0;
 
-  const tools = () => [...ctx.tools.view().visible.keys()].sort();
+  const tools = () => visibleToolNames(ctx.tools);
   const isingq = () => tools().filter((tool) => tool.startsWith('isingq_'));
   const base = () => ({
     boot_id: bootId,
@@ -114,8 +126,7 @@ export function apply(ctx) {
 
   const call = async (label, toolName, args, check) => {
     try {
-      const tool = ctx.tools.view().visible.get(toolName);
-      if (!tool) throw new Error(`missing tool ${toolName}`);
+      if (!tools().includes(toolName)) throw new Error(`missing tool ${toolName}`);
       const value = await executeTool(ctx.tools, toolName, args,
         `verify-${bootId}-${++callSequence}`, AbortSignal.timeout(10000));
       const checks = check(value);
@@ -141,6 +152,10 @@ export function apply(ctx) {
       required_sequence_array: Array.isArray(value?.required_sequence),
       qubo_contract_object: Boolean(value?.qubo_contract) && typeof value.qubo_contract === 'object',
       intent_routes_object: Boolean(value?.intent_routes) && typeof value.intent_routes === 'object',
+      or_model: value?.guided_modeling?.capabilities?.or_model === 'isingq-or-model-v1',
+      hybrid_matches_profile: value?.capabilities?.hybrid_environment === (process.env.VERIFY_HYBRID_MOCK === '1' ? 'sit' : 'prod')
+        && value.capabilities.hybrid_prepare === true && value.capabilities.hybrid_precheck === true && value.capabilities.hybrid_submit === true,
+      qubo_example: value?.guided_modeling?.qubo_example?.linear?.[0]?.coefficient === -1,
     }));
     await call('qubo', 'isingq_qubo_validate', { qubo: { num_bits: 1 } }, (value) => ({
       num_bits_one: value?.num_bits === 1,
@@ -153,6 +168,8 @@ export function apply(ctx) {
     await call('resources', 'isingq_resource_list', {}, (value) => ({
       count_13: Array.isArray(value) && value.length === EXPECTED_RESOURCES,
     }));
+    await verifyPreSubmit((tool, args) => executeTool(ctx.tools, tool, args,
+      `verify-flow-${bootId}-${++callSequence}`, AbortSignal.timeout(10000)), execution);
     write('verified', {
       ...base(),
       started_at: startedAt,

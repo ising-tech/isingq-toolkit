@@ -1,6 +1,7 @@
 'use strict';
 
-const { QUBO_INPUT_SCHEMA, QUBO_TRANSPORT_BOUNDARY } = require('./qubo');
+const { QUBO_INPUT_SCHEMA, QUBO_EXAMPLE, QUBO_TRANSPORT_BOUNDARY } = require('./qubo');
+const { SOLVE_CAPABILITIES, OR_MODEL_FLOW, UNSOLVED_BOUNDARY } = require('./solve-capabilities');
 const { LOCAL_DEFAULT_TASK_MODE } = require('./local-target');
 
 // These rules are shared by the guide, MCP initialization and public task_mode schema.
@@ -56,6 +57,7 @@ function modelingGuide(problemSummary = '') {
   return {
     scope: 'local_guidance_only',
     problem_summary: String(problemSummary || '').trim(),
+    capabilities: SOLVE_CAPABILITIES,
     // Instruction policy only: these fields neither authorize a solve nor validate business rules.
     intent_routes: {
       explain: { requires_runtime: false, requires_api_key: false, cloud_submission: false, stop_after: 'answer' },
@@ -124,13 +126,15 @@ function modelingGuide(problemSummary = '') {
     required_sequence: [
       ...TARGET_GUIDANCE,
       '先分流 explain / model_only / local_validate / target_submit / legacy cloud_submit；只执行用户请求的阶段',
+      OR_MODEL_FLOW, UNSOLVED_BOUNDARY,
       '复用已知信息，按 symbolic_model / numeric_matrix / cloud_submission 判断缺项，只阻断依赖步骤',
-      '定义二进制变量，为每个 index 提供 name 与 meaning；条件模型显式标注假设',
-      '把目标与已确认约束展开为 QUBO，说明编码、惩罚项与权重依据，不静默代定业务偏好',
+      '矩阵路径定义二进制变量，为每个 index 提供 name 与 meaning；条件模型显式标注假设',
+      '矩阵路径把目标与已确认约束展开为 QUBO，说明编码、惩罚项与权重依据，不静默代定业务偏好',
       '需要本地校验时检查兼容 capability 后调用 isingq_qubo_validate，获取 model_sha256 并在本轮任务上下文中保留；校验不保存求解记录',
       '仅 cloud_submit 入口：每个新任务均先展示本次业务范围、目标约束、数据外发、沿用或变化、付款来源与再次消耗摘要，再询问并等待后续明确确认；缺少付款选择先询问，以显式 use_credit 提交并轮询',
       '解码候选，按原始约束与证明证据标记结果，不把最低 energy 自动等同于业务可行或最优',
     ],
+    qubo_example: structuredClone(QUBO_EXAMPLE),
     qubo_contract: {
       input_schema: QUBO_INPUT_SCHEMA,
       schema_role: 'illustrative_example_not_validation_schema',
@@ -167,6 +171,8 @@ function modelingGuide(problemSummary = '') {
       '配置只按结构化结果描述：simulation/configured=false/credential_effect=not_written/no_real_credentials=true 表示模拟，未写入用户真实 Key；unknown 表示证据不足，既不能说已配置也不能说没有 Key。live 的 status=configured 与 credential_effect=written 只证明本次本地保存，status=already_configured 与 already_present 只证明当前运行时已有配置，可能来自环境变量，不能说本次刚保存或此前磁盘已有 Key。remote_verification=unverified 不证明远端 Key 有效、鉴权成功或可求解',
       'credential_presence=not_checked 表示本操作没有检查既有凭据，不能据此声称用户缺 Key、只缺真实凭据或运行环境已经齐备；no_real_credentials=true 仅表示本操作未接触真实凭据，绝不表示用户全局没有 Key。credential_presence=available 仅指当前运行时有可读取的本地配置，不证明远端有效。',
       '普通用户默认业务摘要；变量、矩阵、hash 与详细日志按需提供，专业技术交付要求完整满足',
+      OR_MODEL_FLOW,
+      UNSOLVED_BOUNDARY,
       '本引导不编译模型、不执行业务验证；结构或交付校验通过不证明业务等价、可行性或证据真实性',
     ],
   };

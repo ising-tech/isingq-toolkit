@@ -1,4 +1,4 @@
-$ErrorActionPreference = 'Stop'
+﻿$ErrorActionPreference = 'Stop'
 Set-StrictMode -Version 2
 
 $RepoRoot = (Resolve-Path (Join-Path $PSScriptRoot '..')).Path
@@ -11,7 +11,7 @@ $NodeVersion = (& node -p 'process.versions.node').Trim()
 if ([version]$NodeVersion -lt [version]'18.17.0') { throw "Node.js 版本过低（version=$NodeVersion, required=>=18.17）；请升级 Node.js" }
 
 Write-Host "正在从本地源码安装 isingq-mcp（source=$RepoRoot）..."
-& npm install --global --prefix $InstallPrefix $RepoRoot
+& npm install --global --install-links --prefix $InstallPrefix $RepoRoot
 if ($LASTEXITCODE -ne 0) { throw "npm 安装失败（exit=$LASTEXITCODE, source=$RepoRoot）" }
 if (-not (Test-Path -LiteralPath $Target -PathType Leaf)) { throw "npm 安装完成但未找到命令（path=$Target）" }
 

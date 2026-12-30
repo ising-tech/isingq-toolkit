@@ -73,8 +73,8 @@ test('paid cloud uses directory-fixed processing, explicit funding and re-confir
   const f = fixture(t, 0);
   const p = await f.service.guideSolve({ action: 'prepare', qubo, problem_summary: '排班' });
   const selected = await f.service.guideSolve({ action: 'choose', request_id: requestId(p), target_id: p.targets[0].call.arguments.target_id });
-  assert.equal(selected.status, 'needs_payment'); noAudit(selected);
-  assert.equal((await f.service.guideSolve({ action: 'confirm', request_id: requestId(p) })).status, 'needs_payment');
+  assert.equal(selected.status, 'ready'); noAudit(selected);
+  assert.equal((await f.service.guideSolve({ action: 'confirm', request_id: requestId(p) })).status, 'ready');
   const funded = await f.service.guideSolve({ action: 'funding', request_id: requestId(p), payment: 'credits' });
   assert.equal(funded.ready, true); assert.match(funded.reply,/本次付款来源：算力券/);
   f.state.price = 9;
@@ -158,11 +158,42 @@ test('normal MCP discovery and guide expose only business facade; technical prof
   const normal = createHandler({ guideSolve: async args => ({ status: 'ready', ready: true, actions: [], seen: args.action }) });
   const init = await normal({ method: 'initialize' });
   assert.ok(init.instructions.length < 1500); assert.doesNotMatch(init.instructions, /task_mode|post_process|preparation_token|target_submit/);
+  assert.doesNotMatch(init.instructions, /首次展示modeling正文与文件链接|同时导出模型并准备目标/);
+  assert.match(init.instructions, /有modeling按display展正文与文件链接.*原生文件未导出时展原文件摘要/);
+  const initBodyMatch = init.instructions.match(/正式确认或选目标须先展正文、报价与规则/);
+  const initCardMatch = init.instructions.match(/ask_user_question.*单题呈报全部actions且正文不重复列选项/);
+  assert.ok(initBodyMatch && initCardMatch && initBodyMatch.index < initCardMatch.index, 'initialize instructions must order body/quote display before ask_user_question');
+  assert.match(init.instructions, /无该工具时保留reply文本菜单.*禁跳正文弹窗/);
+  assert.match(init.instructions, /预检征询用纯文字/);
   const listed = await normal({ method: 'tools/list' });
   assert.deepEqual(listed.tools.map(t => t.name), ['isingq_api_key_setup','isingq_knowledge_get','isingq_modeling_guide_get','isingq_solve']);
-  assert.equal(listed.tools.find(t => t.name === 'isingq_solve').annotations.readOnlyHint, false);
+  const solveTool = listed.tools.find(t => t.name === 'isingq_solve');
+  assert.equal(solveTool.annotations.readOnlyHint, false);
+  const descBodyMatch = solveTool.description.match(/有modeling时先按display展示正文及实际文件链接（原生文件未导出产物时展原文件摘要）/);
+  const descQuoteMatch = solveTool.description.match(/再展reply核心摘要与报价\/规则/);
+  const descFirstCardMatch = solveTool.description.match(/原生问答卡片|ask_user_question/);
+  assert.ok(descBodyMatch && descQuoteMatch && descFirstCardMatch, 'isingq_solve description must include body/files, quote/rules, and card guidance');
+  assert.ok(
+    descBodyMatch.index < descQuoteMatch.index && descQuoteMatch.index < descFirstCardMatch.index,
+    'isingq_solve description must strictly order body/files < quote/rules < first card reference',
+  );
+  const descFlowBodyMatch = solveTool.description.match(/正式确认或选目标须先展正文、报价与规则/);
+  const descFlowCardMatch = solveTool.description.match(/ask_user_question.*单题呈报全部actions且正文不重复列选项/);
+  assert.ok(descFlowBodyMatch && descFlowCardMatch && descFlowBodyMatch.index < descFlowCardMatch.index, 'isingq_solve preparation flow must order body/quote before ask_user_question');
+  assert.match(solveTool.description, /有原生问答卡片时由卡片承载且正文不重复列编号菜单.*无该工具时保留reply文本菜单/);
+  assert.match(solveTool.description, /预检征询用纯文字/);
   const guide = (await normal({ method: 'tools/call', params: { name: 'isingq_modeling_guide_get', arguments: {} } })).structuredContent.data;
   noAudit(guide); assert.doesNotMatch(JSON.stringify(guide), /task_mode|post_process/);
+  const guideSteps = guide.steps.join('\n');
+  const guideExportMatch = guideSteps.match(/有modeling时按display展示正文及真实文件链接，原生hybrid_file默认准备不提前导出、展示原文件摘要/);
+  const guideQuoteMatch = guideSteps.match(/正式确认或选目标须先展正文、报价与规则/);
+  const guideFirstCardMatch = guideSteps.match(/原生问答工具|ask_user_question/);
+  assert.ok(guideExportMatch && guideQuoteMatch && guideFirstCardMatch, 'normal guide steps must specify display/hybrid_file summary exception, quote/rules, and native card');
+  assert.ok(
+    guideExportMatch.index < guideQuoteMatch.index && guideQuoteMatch.index < guideFirstCardMatch.index,
+    'normal guide steps must strictly order display/summary < quote/rules < first card reference',
+  );
+  assert.doesNotMatch(guideSteps, /同时导出模型并准备目标/);
   const tech = await createHandler({}, { tools_profile: 'technical' })({ method: 'tools/list' });
   assert.ok(tech.tools.some(t => t.name === 'isingq_target_solve_start'));
   const legacy = await createHandler({ listTargets: async () => ({ legacy: true }) })({ method: 'tools/call', params: { name: 'isingq_solver_targets_list', arguments: {} } });
@@ -240,7 +271,7 @@ test('viewing complete choices preserves an adopted local target and allows an e
   assert.match(all.reply,/所选目标：本地0/);assert.equal(all.ready,false);assert.equal(all.status,'needs_target');
   const cloud=all.targets.find(x=>x.location==='云端');assert.ok(cloud);
   const switched=await f.service.guideSolve({action:'choose',request_id:requestId(p),target_id:cloud.call.arguments.target_id});
-  assert.equal(switched.status,'needs_payment');assert.match(switched.reply,/所选目标：云设备/);
+  assert.equal(switched.status,'ready');assert.match(switched.reply,/所选目标：云设备/);
   assert.equal(f.state.submits.length,0);
 });
 
@@ -301,6 +332,25 @@ test('ordinary human reply and complete ready-made calls keep handles out of bus
   assert.equal(f.state.submits.length,0);
 });
 
+test('one-sided device capacity is stated once with plain choices and no protocol examples', async t => {
+  const f=fixture(t);
+  const p=await f.service.guideSolve({action:'prepare',qubo:{num_bits:7},problem_summary:'本机准备'});
+  assert.equal(p.status,'ready');
+  assert.equal(p.reply.split('本地0').length,2);
+  assert.match(p.reply,/7 个二进制变量.*32/);
+  assert.doesNotMatch(p.reply,/未声明|建议未核实|独立准备检查|最优性结论|isingq_solve|request_id|confirmation_ref/);
+  assert.match(p.reply,/fixture\.test/);
+  assert.match(p.reply,/占用/);
+  assert.doesNotMatch(p.modeling.location,/运行主机|远程宿主|可打开性/);
+  assert.deepEqual(p.actions.map(a=>a.call.arguments.action),['confirm','choose','manage','cancel']);
+  for (const item of p.actions) assert.equal(p.reply.split(item.label).length,2);
+  const select=await f.service.guideSolve(p.actions[1].call.arguments);
+  assert.doesNotMatch(select.reply,/未声明[–-]|[–-]未声明/);
+  const init=await createHandler(f.service)({method:'initialize'});
+  assert.match(init.instructions,/不展示.*调用参数/);
+  assert.equal(f.state.submits.length,0);
+});
+
 test('stale confirmation calls never upgrade to another target or a changed quote', async t => {
   await t.test('old target callback cannot create the new target and post-submit replay only reads the original task',async t=>{
     const f=fixture(t,2);
@@ -323,7 +373,7 @@ test('stale confirmation calls never upgrade to another target or a changed quot
     const f=fixture(t,0);
     const p=await f.service.guideSolve({action:'prepare',qubo,problem_summary:'报价绑定'});
     const selected=await f.service.guideSolve(p.targets[0].call.arguments);
-    const ready=await f.service.guideSolve(selected.actions.find(x=>x.call.arguments.payment==='credits').call.arguments);
+    const ready=await f.service.guideSolve({action:'funding',request_id:requestId(selected),payment:'credits'});
     const old=ready.actions.find(x=>x.call.arguments.action==='confirm').call.arguments;
     f.state.price=9;
     const changed=await f.service.guideSolve(old);assert.equal(f.state.submits.length,0);
@@ -356,7 +406,7 @@ test('busy valid requests retain a safe status call and capacity uses current de
     const f=fixture(t);f.state.maxScale=2049;
     const profile=f.service.profileList()[0];f.service.profileSave({...profile,name:'4096全连接示例名'});
     const p=await f.service.guideSolve({action:'prepare',qubo,problem_summary:'规模核对'});
-    assert.equal(p.summary,undefined);assert.match(p.reply,/本次规模符合已核实的规模限制/);assert.match(p.reply,/规模上限[^\n]*2049/);
+    assert.equal(p.summary,undefined);assert.match(p.reply,/未超过.*规模上限[^\n]*2049/);
     assert.doesNotMatch(p.reply,/规模上限[^\n]*4096/);assert.equal(f.state.submits.length,0);
     const g=fixture(t,0);const choices=await g.service.guideSolve({action:'prepare',qubo,problem_summary:'尚未选目标'});
     assert.equal(choices.summary,undefined);assert.equal(choices.status,'needs_target');assert.doesNotMatch(choices.reply,/规模上限[0-9]/);
@@ -381,9 +431,9 @@ test('confirmation revisions survive unchanged refresh but not a blocked stage o
   await t.test('changing payment revokes the old funded callback',async t=>{
     const f=fixture(t,0);const p=await f.service.guideSolve({action:'prepare',qubo,problem_summary:'付款内容绑定'});
     const selected=await f.service.guideSolve(p.targets[0].call.arguments);
-    const credits=await f.service.guideSolve(selected.actions.find(x=>x.call.arguments.payment==='credits').call.arguments);
+    const credits=await f.service.guideSolve({action:'funding',request_id:requestId(selected),payment:'credits'});
     const old=confirmCall(credits);
-    const balance=await f.service.guideSolve(selected.actions.find(x=>x.call.arguments.payment==='balance').call.arguments);
+    const balance=await f.service.guideSolve({action:'funding',request_id:requestId(selected),payment:'balance'});
     await f.service.guideSolve(old);assert.equal(f.state.submits.length,0);assert.notDeepEqual(confirmCall(balance),old);
     await f.service.guideSolve(confirmCall(balance));assert.equal(f.state.submits.length,1);assert.equal(f.state.submits[0].options.use_credit,false);
   });
@@ -407,4 +457,65 @@ test('ordinary MCP guidance completes already explicit preparation choices befor
     assert.match(text,/仅.*缺少目标或付款.*硬性阻断.*ready.*确认.*呈现reply.*等待用户/);
     assert.doesNotMatch(text,/先prepare，直接呈现本步reply/);
   }
+});
+
+test('WorkBuddy preview stops at a human-readable check, with no live actions in either response channel',async t=>{
+  const {createPreviewHandler}=require('../test-support/workbuddy-preview.cjs');
+  const f=fixture(t);
+  const preview=createPreviewHandler(f.service,'test-build');
+  const tools=(await preview({method:'tools/list'})).tools;
+  const fields=tools.find(x=>x.name==='isingq_solve').inputSchema.properties;
+  assert.ok(fields.action.enum.includes('precheck'));
+  assert.ok(!fields.action.enum.includes('confirm') && !fields.action.enum.includes('manage'));
+  assert.equal(fields.confirmation_ref.type,'string','precheck still needs its own bound reference');
+  const call=args=>preview({method:'tools/call',params:{name:'isingq_solve',arguments:args}});
+  for (const count of [7,12]) {
+    const result=await call({action:'prepare',problem_summary:'合成样例',qubo:{num_bits:count}});
+    const data=result.structuredContent.data;
+    assert.equal(data.status,'ready');
+    assert.deepEqual(data.actions,[]);
+    assert.ok(data.reply.includes(count+' 个二进制变量'));
+    assert.match(data.reply,/离线.*检查通过/);
+    assert.match(data.reply,/本地0.*最多支持 32 个/);
+    assert.match(data.reply,/不会扣费/);
+    assert.equal(data.modeling.files.length,3);
+    assert.ok(result.content[0].text.includes(data.reply));
+    assert.ok(result.content[0].text.includes(data.modeling.files_markdown));
+    assert.doesNotMatch(result.content[0].text,/isingq_solve|test-build|fixture\.test|适配建议|确认求解|请确认|可选操作|远程宿主|request_id|confirmation_ref|request_[a-f0-9]{32}(?![/])/);
+    assert.doesNotMatch(JSON.stringify(data),/confirmation_ref|request_id|confirm_[a-f0-9]{32}/);
+  }
+  const invalid=(await call({action:'prepare',problem_summary:'超限',qubo:{num_bits:33}})).structuredContent.data;
+  assert.equal(invalid.status,'blocked');
+  assert.doesNotMatch(invalid.reply,/检查通过|管理本地设备/);
+  assert.ok(invalid.blockers.length);
+  await assert.rejects(call({action:'confirm'}),{code:-32602});
+  await assert.rejects(call({action:'manage'}),{code:-32602});
+  assert.equal(f.state.submits.length,0);
+  assert.equal(f.state.opened,0);
+});
+
+test('one paid matrix choice confirms only the displayed target, price and method',async t=>{
+  const f=fixture(t,0);
+  const run=args=>f.restart().guideSolve(args);
+  const list=await run({action:'prepare',qubo,problem_summary:'付费矩阵'});
+  const ready=await run(list.targets[0].call.arguments);
+  assert.equal(ready.status,'ready');
+  const get=(view,payment)=>view.actions.find(x=>x.call.arguments.action==='confirm_payment' && x.call.arguments.payment===payment).call.arguments;
+  const old=get(ready,'credits');
+  assert.notEqual(old.confirmation_ref,get(ready,'balance').confirmation_ref);
+  await run({...old,payment:'balance'});
+  assert.equal(f.state.submits.length,0);
+  f.state.price=11;
+  const updated=await run(old);
+  assert.match(updated.reply,/11 元/);
+  assert.equal(f.state.submits.length,0);
+  const current=get(updated,'balance');
+  assert.notEqual(current.confirmation_ref,old.confirmation_ref);
+  await run(old);
+  assert.equal(f.state.submits.length,0);
+  const done=await run(current);
+  assert.equal(done.status,'submitted');
+  assert.equal(f.state.submits[0].options.use_credit,false);
+  assert.equal((await run(current)).task.task_number,done.task.task_number);
+  assert.equal(f.state.submits.length,1);
 });
